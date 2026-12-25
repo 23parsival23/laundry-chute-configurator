@@ -16,7 +16,7 @@ import {
 } from './features/engineering';
 import type { WorkerRequest, WorkerResponse } from './worker/geometryWorker';
 
-const APP_VERSION = '0.1.1';
+const APP_VERSION = '0.1.2';
 const state: ChuteParams = { ...DEFAULT_PARAMS };
 let locale: SupportedLocale = 'de';
 let bedSizeMm = 350;
