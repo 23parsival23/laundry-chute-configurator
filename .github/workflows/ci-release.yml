@@ -1,0 +1,132 @@
+name: CI and Multi-OS Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  rust-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: wasm32-unknown-unknown
+      - run: cargo test
+      - run: cargo clippy -- -D warnings
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm --prefix web install
+      - run: npm --prefix web run typecheck
+      - run: npm --prefix web run test
+      - run: npm --prefix web run build
+      - run: npm --prefix web audit --audit-level=high
+
+  e2e-visual:
+    needs: [rust-core, web]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Install wasm-pack
+        run: cargo install wasm-pack --version 0.13.1 --locked
+      - name: Build WASM core & web dist
+        run: |
+          npm --prefix web run build:wasm
+          npm --prefix web install
+          npm --prefix web run build
+      - name: Install Playwright (pinned) & Chromium
+        run: |
+          npm install --no-save playwright@1.50.1
+          npx playwright install --with-deps chromium
+      - name: Run headless visual E2E checks
+        run: node tests/e2e/visual.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-screenshots
+          path: e2e-screenshots/
+          if-no-files-found: warn
+
+  build-desktop:
+    needs: [rust-core, web]
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - os: macos-latest
+            target: aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown,${{ matrix.target }}
+      - name: Install Linux Tauri dependencies
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - name: Install wasm-pack
+        run: cargo install wasm-pack --version 0.13.1 --locked
+      - name: Build WASM core
+        run: npm --prefix web run build:wasm
+      - name: Install web deps & build frontend
+        working-directory: web
+        run: |
+          npm install
+          npm run build
+      - name: Generate Tauri platform icons
+        run: |
+          npm install -g @tauri-apps/cli@2
+          tauri icon src-tauri/app-icon.png --output src-tauri/icons
+      - name: Build Tauri v2 desktop bundle
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: src-tauri
+          args: --target ${{ matrix.target }}
+          includeUpdaterJson: false
+          tagName: v0.1.1-alpha
+          releaseName: "Laundry Chute Configurator v0.1.1"
+          releaseDraft: true
+          prerelease: true
+      - name: Generate SHA256SUMS.txt
+        shell: bash
+        run: |
+          mkdir -p dist-sums
+          find src-tauri/target -type f \( -name "*.msi" -o -name "*.exe" -o -name "*.deb" -o -name "*.AppImage" -o -name "*.dmg" \) -exec sha256sum {} + > "dist-sums/SHA256SUMS-${{ matrix.target }}.txt" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.target }}
+          path: |
+            src-tauri/target/*/release/bundle/**/*
+            dist-sums/SHA256SUMS-${{ matrix.target }}.txt
+          if-no-files-found: warn

@@ -1,0 +1,28 @@
+# Build outputs & dependencies
+target/
+web/node_modules/
+web/dist/
+web/src/wasm/
+src-tauri/target/
+dist-sums/
+
+# Secrets & certificates
+.env*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Local databases, logs & backups
+*.sqlite
+*.db
+*.log
+*.bak
+*.old
+
+# IDE & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

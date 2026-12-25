@@ -1,0 +1,33 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "serialNumber": "urn:uuid:00000000-0000-4000-8000-000000000001",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-19T19:00:00Z",
+    "component": {
+      "type": "application",
+      "name": "laundry-chute-configurator",
+      "version": "0.1.0",
+      "licenses": [{ "license": { "name": "Non-Commercial Personal-Use License (see LICENSE)" } }],
+      "description": "Offline-first parametric 3D-print configurator (Rust/WASM + TypeScript/WebGL2 + Tauri v2)."
+    }
+  },
+  "components": [
+    { "type": "library", "name": "laundry-chute-core", "version": "0.1.0", "purl": "pkg:cargo/laundry-chute-core@0.1.0", "licenses": [{ "license": { "name": "Non-Commercial Personal-Use License (see LICENSE)" } }] },
+    { "type": "library", "name": "laundry-chute-wasm", "version": "0.1.0", "purl": "pkg:cargo/laundry-chute-wasm@0.1.0", "licenses": [{ "license": { "name": "Non-Commercial Personal-Use License (see LICENSE)" } }] },
+    { "type": "library", "name": "wasm-bindgen", "version": "0.2.99", "purl": "pkg:cargo/wasm-bindgen@0.2.99", "licenses": [{ "license": { "id": "MIT OR Apache-2.0" } }] },
+    { "type": "library", "name": "js-sys", "version": "0.3.76", "purl": "pkg:cargo/js-sys@0.3.76", "licenses": [{ "license": { "id": "MIT OR Apache-2.0" } }] },
+    { "type": "library", "name": "tauri", "version": "2.13.1", "purl": "pkg:cargo/tauri@2.13.1", "licenses": [{ "license": { "id": "MIT OR Apache-2.0" } }] },
+    { "type": "library", "name": "tauri-build", "version": "2.8.1", "purl": "pkg:cargo/tauri-build@2.8.1", "licenses": [{ "license": { "id": "MIT OR Apache-2.0" } }] },
+    { "type": "library", "name": "tauri-plugin-updater", "version": "2.14.1", "purl": "pkg:cargo/tauri-plugin-updater@2.14.1", "licenses": [{ "license": { "id": "MIT OR Apache-2.0" } }] },
+    { "type": "library", "name": "serde_json", "version": "1.0.157", "purl": "pkg:cargo/serde_json@1.0.157", "licenses": [{ "license": { "id": "MIT OR Apache-2.0" } }] },
+    { "type": "library", "name": "typescript", "version": "5.7.2", "purl": "pkg:npm/typescript@5.7.2", "scope": "optional", "licenses": [{ "license": { "id": "Apache-2.0" } }] },
+    { "type": "library", "name": "vite", "version": "6.4.6", "purl": "pkg:npm/vite@6.4.6", "scope": "optional", "licenses": [{ "license": { "id": "MIT" } }] },
+    { "type": "library", "name": "vite-plugin-singlefile", "version": "2.3.0", "purl": "pkg:npm/vite-plugin-singlefile@2.3.0", "scope": "optional", "licenses": [{ "license": { "id": "MIT" } }] },
+    { "type": "library", "name": "vitest", "version": "5.1.2", "purl": "pkg:npm/vitest@5.1.2", "scope": "optional", "licenses": [{ "license": { "id": "MIT" } }] }
+  ],
+  "notes": [
+    "Direct dependency baseline. Regenerate with full transitive dependency graph (e.g., cargo-cyclonedx / syft) in CI once Cargo.lock and package-lock.json are generated."
+  ]
+}

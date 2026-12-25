@@ -1,0 +1,19 @@
+[package]
+name = "laundry-chute-wasm"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+description = "Thin wasm-bindgen wrapper exposing flat TypedArray geometry buffers."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+laundry-chute-core = { path = "../core" }
+wasm-bindgen = "=0.2.99"
+js-sys = "=0.3.76"
+
+[package.metadata.wasm-pack.profile.release]
+# Rust 1.100 emits bulk-memory instructions unsupported by wasm-pack 0.13.1's bundled wasm-opt;
+# workspace release profile already enables opt-level=3, lto=true, codegen-units=1, and strip=true.
+wasm-opt = false

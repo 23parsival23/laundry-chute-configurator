@@ -1,0 +1,238 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1680 1188" width="1680" height="1188" font-family="Segoe UI, Arial, Helvetica, sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.2 L 10 5 L 0 8.8 z" fill="#111827"/>
+    </marker>
+    <marker id="arrB" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.2 L 10 5 L 0 8.8 z" fill="#0369a1"/>
+    </marker>
+    <pattern id="hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <line x1="0" y1="0" x2="0" y2="10" stroke="#334155" stroke-width="1.1"/>
+    </pattern>
+    <pattern id="hatchTpu" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+      <line x1="0" y1="0" x2="0" y2="7" stroke="#0f172a" stroke-width="1.4"/>
+    </pattern>
+    <pattern id="hatchPipe" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <line x1="0" y1="0" x2="0" y2="12" stroke="#b45309" stroke-width="1.1"/>
+    </pattern>
+  </defs>
+  <rect width="1680" height="1188" fill="#ffffff"/>
+  <!-- Outer frame & DIN A3 border -->
+  <rect x="16" y="16" width="1648" height="1156" fill="none" stroke="#111827" stroke-width="1.4"/>
+  <rect x="64" y="34" width="1582" height="1120" fill="none" stroke="#111827" stroke-width="2.6"/>
+  <!-- Grid ticks -->
+  <g font-size="13" fill="#475569" text-anchor="middle">
+    <text x="163" y="29">1</text><text x="361" y="29">2</text><text x="559" y="29">3</text><text x="757" y="29">4</text>
+    <text x="955" y="29">5</text><text x="1153" y="29">6</text><text x="1351" y="29">7</text><text x="1548" y="29">8</text>
+    <text x="40" y="135">A</text><text x="40" y="320">B</text><text x="40" y="505">C</text>
+    <text x="40" y="690">D</text><text x="40" y="875">E</text><text x="40" y="1060">F</text>
+  </g>
+  <text x="64" y="1169" font-size="12" fill="#475569">ISO A3 (420 × 297 mm) · Projektion: E (DIN ISO 128) · Alle Maße in mm</text>
+  <!-- Title block -->
+  <g transform="translate(926,954)">
+    <rect x="0" y="0" width="720" height="200" fill="#f8fafc" stroke="#111827" stroke-width="2.4"/>
+    <line x1="0" y1="50" x2="720" y2="50" stroke="#111827" stroke-width="1.4"/>
+    <line x1="0" y1="100" x2="720" y2="100" stroke="#111827" stroke-width="1.4"/>
+    <line x1="0" y1="150" x2="720" y2="150" stroke="#111827" stroke-width="1.4"/>
+    <line x1="480" y1="0" x2="480" y2="200" stroke="#111827" stroke-width="1.4"/>
+    <line x1="250" y1="50" x2="250" y2="200" stroke="#111827" stroke-width="1.2"/>
+    <line x1="600" y1="100" x2="600" y2="200" stroke="#111827" stroke-width="1.2"/>
+    <text x="12" y="18" font-size="11" fill="#64748b">BENENNUNG / BAUTEIL</text>
+    <text x="12" y="40" font-size="20" font-weight="700" fill="#0f172a">Monolith-Deckel &amp; Scharnier (Lid_Hinge_Monolith)</text>
+    <text x="492" y="18" font-size="11" fill="#64748b">ZEICHNUNGS-NR.</text>
+    <text x="492" y="40" font-size="18" font-weight="700" fill="#0f172a">WSK-DN300-V5-02</text>
+    <text x="12" y="68" font-size="11" fill="#64748b">WERKSTOFF</text>
+    <text x="12" y="90" font-size="15" font-weight="600" fill="#111827">PETG (Scharnier 100 %)</text>
+    <text x="262" y="68" font-size="11" fill="#64748b">DRUCKFLÄCHE (BETT Z = 0)</text>
+    <text x="262" y="90" font-size="14" fill="#111827">Dichtseite oben (z = -0,5)</text>
+    <text x="492" y="68" font-size="11" fill="#64748b">ALLGEMEINTOLERANZ</text>
+    <text x="492" y="90" font-size="14" fill="#111827">ISO 2768-mK (±0,2 / ±0,5°)</text>
+    <text x="12" y="118" font-size="11" fill="#64748b">INFILL / PERIMETER</text>
+    <text x="12" y="139" font-size="13.5" fill="#111827">≥ 5 Perim., 100 % Zapfen/Auge</text>
+    <text x="262" y="118" font-size="11" fill="#64748b">HINWEIS</text>
+    <text x="262" y="139" font-size="13" fill="#111827">Druckbett 350×350 diagonal (45°)</text>
+    <text x="492" y="118" font-size="11" fill="#64748b">MAẞSTAB</text>
+    <text x="492" y="140" font-size="17" font-weight="700" fill="#0f172a">1 : 2,5</text>
+    <text x="612" y="118" font-size="11" fill="#64748b">BLATT</text>
+    <text x="612" y="140" font-size="17" font-weight="700" fill="#0f172a">2 / 7</text>
+    <text x="12" y="168" font-size="11" fill="#64748b">PROJEKT</text>
+    <text x="12" y="189" font-size="14" font-weight="600" fill="#111827">Wäscheschachtklappe DN 300 · Revision V5</text>
+    <text x="262" y="168" font-size="11" fill="#64748b">DATUM / STAND</text>
+    <text x="262" y="189" font-size="14" fill="#111827">2026-12-19 · Freigabe Druck</text>
+    <text x="492" y="168" font-size="11" fill="#64748b">FORMAT</text>
+    <text x="492" y="189" font-size="14" font-weight="700" fill="#111827">DIN A3</text>
+    <!-- First-angle symbol -->
+    <g transform="translate(660,175)">
+      <polygon points="-38,-8 -14,-14 -14,14 -38,8" fill="none" stroke="#111827" stroke-width="1.3"/>
+      <circle cx="14" cy="0" r="13" fill="none" stroke="#111827" stroke-width="1.3"/>
+      <circle cx="14" cy="0" r="7" fill="none" stroke="#111827" stroke-width="1.3"/>
+      <line x1="-45" y1="0" x2="34" y2="0" stroke="#111827" stroke-width="0.9" stroke-dasharray="10 3 2 3"/>
+      <line x1="14" y1="-19" x2="14" y2="19" stroke="#111827" stroke-width="0.9" stroke-dasharray="10 3 2 3"/>
+    </g>
+  </g>  <text x="515" y="95" font-size="18" font-weight="700" fill="#0f172a" text-anchor="middle">SCHNITT A–A (y = 0) — INTEGRIERTER DECKEL &amp; Tr 32×4</text>
+  <line x1="415" y1="220" x2="415" y2="490" stroke="#dc2626" stroke-width="1.2" stroke-dasharray="18 5 3 5"/>
+  <!-- Scale 1.85 px/mm, x=0 at 415, z=0 at 370 -->
+  <!-- Disc: x=-168..168 (104.2..725.8), z=-16.5..-0.5 (400.5..370.9), pocket -135..135 (165.3..664.8) depth 8 (385.7) -->
+  <path d="M 104.2 370.9 L 111.2 370.9 L 111.2 376.5 L 125.6 376.5 L 125.6 370.9
+           L 704.4 370.9 L 704.4 376.5 L 718.8 376.5 L 718.8 370.9 L 733.2 370.9
+           L 766.5 370.9 L 766.5 400.5 L 664.8 400.5 L 664.8 385.7 L 165.3 385.7 L 165.3 400.5 L 108.8 400.5 L 104.2 395.9 Z"
+        fill="url(#hatch)" stroke="#111827" stroke-width="2.2"/>
+  <!-- Hinge eye Ø38 at x=190 (766.5, 370), r=35.15 -->
+  <circle cx="766.5" cy="370" r="35.15" fill="url(#hatch)" stroke="#111827" stroke-width="2.2"/>
+  <circle cx="766.5" cy="370" r="20.4" fill="#ffffff" stroke="#111827" stroke-width="1.8"/>
+  <circle cx="766.5" cy="370" r="13.0" fill="#ffffff" stroke="#111827" stroke-width="1.4" stroke-dasharray="4 3"/>
+  <!-- Tr 32x4 stud rotated 15 deg down -->
+  <g transform="translate(766.5,370) rotate(15)">
+    <rect x="22" y="-35" width="7.4" height="70" fill="url(#hatch)" stroke="#111827" stroke-width="1.8"/>
+    <rect x="29.4" y="-29.6" width="59.2" height="59.2" fill="url(#hatch)" stroke="#111827" stroke-width="2.1"/>
+    <!-- Trapezoidal thread teeth indication -->
+    <path d="M 37 -29.6 L 40 -26 L 43 -29.6 L 47 -29.6 L 50 -26 L 53 -29.6 L 57 -29.6 L 60 -26 L 63 -29.6 L 67 -29.6 L 70 -26 L 73 -29.6 L 77 -29.6 L 80 -26 L 83 -29.6" fill="none" stroke="#111827" stroke-width="1.5"/>
+    <path d="M 37 29.6 L 40 26 L 43 29.6 L 47 29.6 L 50 26 L 53 29.6 L 57 29.6 L 60 26 L 63 29.6 L 67 29.6 L 70 26 L 73 29.6 L 77 29.6 L 80 26 L 83 29.6" fill="none" stroke="#111827" stroke-width="1.5"/>
+    <line x1="-10" y1="0" x2="108" y2="0" stroke="#dc2626" stroke-width="1.1" stroke-dasharray="14 4 2 4"/>
+    <text x="59" y="-42" font-size="14" font-weight="700" fill="#0369a1" text-anchor="middle">Tr 32×4 (L = 26)</text>
+    <text x="59" y="51" font-size="12.5" fill="#334155" text-anchor="middle">7 Gänge · Kernd. Ø 27,5</text>
+  </g>
+  <line x1='104.2' y1='370.9' x2='104.2' y2='303' stroke='#475569' stroke-width='0.9'/>
+  <line x1='725.8' y1='370.9' x2='725.8' y2='303' stroke='#475569' stroke-width='0.9'/>
+  <line x1='104.2' y1='310' x2='725.8' y2='310' stroke='#111827' stroke-width='1.15' marker-start='url(#arr)' marker-end='url(#arr)'/>
+  <rect x='360.5' y='299' width='109' height='15' fill='#ffffff' opacity='0.92'/>
+  <text x='415' y='311' font-size='13.5' font-weight='600' fill='#0f172a' text-anchor='middle'>Ø 336 (Deckel)</text>
+
+  <line x1='165.3' y1='400.5' x2='165.3' y2='462' stroke='#475569' stroke-width='0.9'/>
+  <line x1='664.8' y1='400.5' x2='664.8' y2='462' stroke='#475569' stroke-width='0.9'/>
+  <line x1='165.3' y1='455' x2='664.8' y2='455' stroke='#111827' stroke-width='1.15' marker-start='url(#arr)' marker-end='url(#arr)'/>
+  <rect x='313.55' y='444' width='203' height='15' fill='#ffffff' opacity='0.92'/>
+  <text x='415.05' y='456' font-size='13.5' font-weight='600' fill='#0f172a' text-anchor='middle'>Ø 270 (Akustik-Vertiefung)</text>
+
+  <line x1='104.2' y1='370.9' x2='69' y2='370.9' stroke='#475569' stroke-width='0.9'/>
+  <line x1='104.2' y1='400.5' x2='69' y2='400.5' stroke='#475569' stroke-width='0.9'/>
+  <line x1='76' y1='370.9' x2='76' y2='400.5' stroke='#111827' stroke-width='1.15' marker-start='url(#arr)' marker-end='url(#arr)'/>
+  <g transform='translate(70,385.7) rotate(-90)'>
+    <rect x='-17' y='-12' width='34' height='15' fill='#ffffff' opacity='0.92'/>
+    <text x='0' y='1' font-size='13.5' font-weight='600' fill='#0f172a' text-anchor='middle'>16,0</text>
+  </g>
+
+  <line x1='165.3' y1='385.7' x2='242' y2='385.7' stroke='#475569' stroke-width='0.9'/>
+  <line x1='165.3' y1='400.5' x2='242' y2='400.5' stroke='#475569' stroke-width='0.9'/>
+  <line x1='235' y1='385.7' x2='235' y2='400.5' stroke='#111827' stroke-width='1.15' marker-start='url(#arr)' marker-end='url(#arr)'/>
+  <g transform='translate(229,393.1) rotate(-90)'>
+    <rect x='-17' y='-12' width='34' height='15' fill='#ffffff' opacity='0.92'/>
+    <text x='0' y='1' font-size='13.5' font-weight='600' fill='#0f172a' text-anchor='middle'>8,0</text>
+  </g>
+
+  <line x1='118' y1='372' x2='150' y2='260' stroke='#0369a1' stroke-width='1.15' marker-start='url(#arrB)'/>
+  <line x1='150' y1='260' x2='503' y2='260' stroke='#0369a1' stroke-width='1.15'/>
+  <text x='156' y='255' font-size='13' font-weight='600' fill='#0369a1' text-anchor='start'>TPU-Klebefuge Ø 327,8 / Ø 312,2 × 3,0 (7,8 breit)</text>
+  <line x1='106' y1='398' x2='150' y2='480' stroke='#0369a1' stroke-width='1.15' marker-start='url(#arrB)'/>
+  <line x1='150' y1='480' x2='337' y2='480' stroke='#0369a1' stroke-width='1.15'/>
+  <text x='156' y='475' font-size='13' font-weight='600' fill='#0369a1' text-anchor='start'>Fase 2,5 × 45° (umlaufend)</text>
+  <line x1='766.5' y1='335' x2='805' y2='268' stroke='#0369a1' stroke-width='1.15' marker-start='url(#arrB)'/>
+  <line x1='805' y1='268' x2='1129' y2='268' stroke='#0369a1' stroke-width='1.15'/>
+  <text x='811' y='263' font-size='13' font-weight='600' fill='#0369a1' text-anchor='start'>Scharnierauge Ø 38 × 38 · Achsabstand x = 190</text>
+  <line x1='830' y1='398' x2='870' y2='468' stroke='#0369a1' stroke-width='1.15' marker-start='url(#arrB)'/>
+  <line x1='870' y1='468' x2='1028' y2='468' stroke='#0369a1' stroke-width='1.15'/>
+  <text x='876' y='463' font-size='13' font-weight='600' fill='#0369a1' text-anchor='start'>Neigung 15° nach unten</text>
+
+  <!-- Top view showing bionic wing -->
+  <text x="415" y="610" font-size="18" font-weight="700" fill="#0f172a" text-anchor="middle">DRAUFSICHT (+Z) — BIONISCHER SCHARNIERFLÜGEL</text>
+  <line x1="160" y1="860" x2="760" y2="860" stroke="#dc2626" stroke-width="1.1" stroke-dasharray="18 5 3 5"/>
+  <line x1="415" y1="625" x2="415" y2="1095" stroke="#dc2626" stroke-width="1.1" stroke-dasharray="18 5 3 5"/>
+  <!-- Scale 1.25 -->
+  <circle cx="415" cy="860" r="210" fill="#f1f5f9" stroke="#111827" stroke-width="2.2"/>
+  <circle cx="415" cy="860" r="204.9" fill="none" stroke="#111827" stroke-width="1.1"/>
+  <circle cx="415" cy="860" r="195.1" fill="none" stroke="#111827" stroke-width="1.1"/>
+  <!-- Bionic wing -->
+  <path d="M 590 782 Q 625 805 628.8 836 L 652.5 836 L 652.5 884 L 628.8 884 Q 625 915 590 938 L 565 860 Z"
+        fill="#cbd5e1" stroke="#111827" stroke-width="2"/>
+  <rect x="628.8" y="836.2" width="47.5" height="47.5" fill="#94a3b8" stroke="#111827" stroke-width="1.9"/>
+  <circle cx="652.5" cy="860" r="5" fill="#dc2626"/>
+  <line x1='590' y1='782' x2='717' y2='782' stroke='#475569' stroke-width='0.9'/>
+  <line x1='590' y1='938' x2='717' y2='938' stroke='#475569' stroke-width='0.9'/>
+  <line x1='710' y1='782' x2='710' y2='938' stroke='#111827' stroke-width='1.15' marker-start='url(#arr)' marker-end='url(#arr)'/>
+  <g transform='translate(704,860) rotate(-90)'>
+    <rect x='-48' y='-12' width='96' height='15' fill='#ffffff' opacity='0.92'/>
+    <text x='0' y='1' font-size='13.5' font-weight='600' fill='#0f172a' text-anchor='middle'>124 (Flügel)</text>
+  </g>
+
+  <line x1='676.3' y1='836.2' x2='759' y2='836.2' stroke='#475569' stroke-width='0.9'/>
+  <line x1='676.3' y1='883.8' x2='759' y2='883.8' stroke='#475569' stroke-width='0.9'/>
+  <line x1='752' y1='836.2' x2='752' y2='883.8' stroke='#111827' stroke-width='1.15' marker-start='url(#arr)' marker-end='url(#arr)'/>
+  <g transform='translate(746,860) rotate(-90)'>
+    <rect x='-17' y='-12' width='34' height='15' fill='#ffffff' opacity='0.92'/>
+    <text x='0' y='1' font-size='13.5' font-weight='600' fill='#0f172a' text-anchor='middle'>38,0</text>
+  </g>
+
+  <line x1='616' y1='802' x2='680' y2='735' stroke='#0369a1' stroke-width='1.15' marker-start='url(#arrB)'/>
+  <line x1='680' y1='735' x2='817' y2='735' stroke='#0369a1' stroke-width='1.15'/>
+  <text x='686' y='730' font-size='13' font-weight='600' fill='#0369a1' text-anchor='start'>Auslaufrundung R 16</text>
+  <line x1='676' y1='860' x2='740' y2='818' stroke='#0369a1' stroke-width='1.15' marker-start='url(#arrB)'/>
+  <line x1='740' y1='818' x2='949' y2='818' stroke='#0369a1' stroke-width='1.15'/>
+  <text x='746' y='813' font-size='13' font-weight='600' fill='#0369a1' text-anchor='start'>Tr 32×4 Zapfen (Steigung 4,0)</text>
+
+  <!-- Detail D: Bearing seats + Tr32x4 -->
+  <g transform="translate(1050,120)">
+    <rect x="0" y="0" width="560" height="390" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.4"/>
+    <text x="20" y="30" font-size="16" font-weight="700" fill="#0f172a">DETAIL D — LAGERUNG 2× 608-2RS (M 3:1)</text>
+    <!-- Eye width 38 (scale 6 px/mm -> 228 px wide, x=150..378, center y=200, Ø38 -> 228 px) -->
+    <rect x="150" y="86" width="228" height="228" fill="none" stroke="#94a3b8" stroke-dasharray="4 3"/>
+    <rect x="150" y="86" width="228" height="228" fill="url(#hatch)" stroke="#111827" stroke-width="2.2"/>
+    <!-- Left bearing seat 7.2 deep (43.2 px), Ø22.1 (132.6 px) -->
+    <rect x="150" y="133.7" width="43.2" height="132.6" fill="#ffffff" stroke="#111827" stroke-width="2"/>
+    <!-- Right bearing seat -->
+    <rect x="334.8" y="133.7" width="43.2" height="132.6" fill="#ffffff" stroke="#111827" stroke-width="2"/>
+    <!-- Center bore Ø14 (84 px) -->
+    <rect x="193.2" y="158" width="141.6" height="84" fill="#ffffff" stroke="#111827" stroke-width="2"/>
+    <line x1="125" y1="200" x2="405" y2="200" stroke="#dc2626" stroke-width="1.1" stroke-dasharray="14 4 2 4"/>
+  <line x1='150' y1='86' x2='150' y2='61' stroke='#475569' stroke-width='0.9'/>
+  <line x1='378' y1='86' x2='378' y2='61' stroke='#475569' stroke-width='0.9'/>
+  <line x1='150' y1='68' x2='378' y2='68' stroke='#111827' stroke-width='1.15' marker-start='url(#arr)' marker-end='url(#arr)'/>
+  <rect x='221' y='57' width='86' height='15' fill='#ffffff' opacity='0.92'/>
+  <text x='264' y='69' font-size='13.5' font-weight='600' fill='#0f172a' text-anchor='middle'>38,0 (Auge)</text>
+
+  <line x1='150' y1='266.3' x2='150' y2='345' stroke='#475569' stroke-width='0.9'/>
+  <line x1='193.2' y1='266.3' x2='193.2' y2='345' stroke='#475569' stroke-width='0.9'/>
+  <line x1='150' y1='338' x2='193.2' y2='338' stroke='#111827' stroke-width='1.15' marker-start='url(#arr)' marker-end='url(#arr)'/>
+  <rect x='157.6' y='327' width='28' height='15' fill='#ffffff' opacity='0.92'/>
+  <text x='171.6' y='339' font-size='13.5' font-weight='600' fill='#0f172a' text-anchor='middle'>7,2</text>
+
+  <line x1='334.8' y1='266.3' x2='334.8' y2='345' stroke='#475569' stroke-width='0.9'/>
+  <line x1='378' y1='266.3' x2='378' y2='345' stroke='#475569' stroke-width='0.9'/>
+  <line x1='334.8' y1='338' x2='378' y2='338' stroke='#111827' stroke-width='1.15' marker-start='url(#arr)' marker-end='url(#arr)'/>
+  <rect x='342.4' y='327' width='28' height='15' fill='#ffffff' opacity='0.92'/>
+  <text x='356.4' y='339' font-size='13.5' font-weight='600' fill='#0f172a' text-anchor='middle'>7,2</text>
+
+  <line x1='378' y1='133.7' x2='425' y2='133.7' stroke='#475569' stroke-width='0.9'/>
+  <line x1='378' y1='266.3' x2='425' y2='266.3' stroke='#475569' stroke-width='0.9'/>
+  <line x1='418' y1='133.7' x2='418' y2='266.3' stroke='#111827' stroke-width='1.15' marker-start='url(#arr)' marker-end='url(#arr)'/>
+  <g transform='translate(412,200) rotate(-90)'>
+    <rect x='-24' y='-12' width='48' height='15' fill='#ffffff' opacity='0.92'/>
+    <text x='0' y='1' font-size='13.5' font-weight='600' fill='#0f172a' text-anchor='middle'>Ø 22,1</text>
+  </g>
+
+  <line x1='264' y1='158' x2='271' y2='158' stroke='#475569' stroke-width='0.9'/>
+  <line x1='264' y1='242' x2='271' y2='242' stroke='#475569' stroke-width='0.9'/>
+  <line x1='264' y1='158' x2='264' y2='242' stroke='#111827' stroke-width='1.15' marker-start='url(#arr)' marker-end='url(#arr)'/>
+  <g transform='translate(258,200) rotate(-90)'>
+    <rect x='-17' y='-12' width='34' height='15' fill='#ffffff' opacity='0.92'/>
+    <text x='0' y='1' font-size='13.5' font-weight='600' fill='#0f172a' text-anchor='middle'>Ø 14</text>
+  </g>
+
+    <text x="20" y="370" font-size="12.5" fill="#334155">Passung für 608-2RS (Ø 22 × Ø 8 × 7 mm) · 0,5-mm-Einführfase je Seite.</text>
+  </g>
+
+  <!-- Strength summary box -->
+  <g transform="translate(1050,540)">
+    <rect x="0" y="0" width="560" height="330" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.4"/>
+    <text x="20" y="32" font-size="16" font-weight="700" fill="#0f172a">FESTIGKEIT &amp; DRUCKEMPFEHLUNG (Tr 32×4)</text>
+    <g font-size="13.5" fill="#1e293b">
+      <text x="22" y="68">• Kerndurchmesser Zapfen: Ø 27,5 mm (W ≈ 2.042 mm³)</text>
+      <text x="22" y="96">• Statik 1 g (1,20 kg Granulat): 0,98 MPa (PETG Z ≈ 24 MPa)</text>
+      <text x="22" y="124">• Stoß 8 g ohne Puffer: 7,84 MPa (SF = 3,1)</text>
+      <text x="22" y="152">• Stoß 15 g ohne Puffer: 14,7 MPa (SF = 1,6)</text>
+      <text x="22" y="182" font-weight="700" fill="#047857">• Mit V5 TPU-Puffer (s = 135 mm): SF &gt; 4,5 (Stoßmittelpunkt!)</text>
+      <text x="22" y="218">• Schichthöhe: 0,12–0,16 mm · Düse: 240–245 °C</text>
+      <text x="22" y="246">• Lüfter: 30–50 % (maximale Layerhaftung am Gewinde)</text>
+      <text x="22" y="274">• Druckbett: 350 × 350 mm — diagonal (45°) mit &gt; 55 mm Reserve</text>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,10 @@
+[package]
+name = "laundry-chute-core"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+description = "Pure Rust parametric geometry, solver, and STL/3MF exporter for DN 110-300 laundry chute flaps."
+
+[dependencies]
+# Zero external dependencies required for core math, meshing, physics, and binary STL export.
+# CRC32 for uncompressed ZIP-based 3MF containers is implemented deterministically in-crate.

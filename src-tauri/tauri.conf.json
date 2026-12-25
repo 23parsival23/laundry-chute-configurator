@@ -1,0 +1,50 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Laundry Chute Configurator",
+  "version": "0.1.1",
+  "identifier": "org.example.laundry-chute-configurator",
+  "build": {
+    "beforeDevCommand": "npm --prefix web run dev",
+    "beforeBuildCommand": "npm --prefix web run build",
+    "devUrl": "http://localhost:5173",
+    "frontendDist": "../web/dist"
+  },
+  "app": {
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self';"
+    },
+    "windows": [
+      {
+        "title": "Laundry Chute Configurator V5",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 900,
+        "minHeight": 640,
+        "backgroundColor": "#0b1220"
+      }
+    ]
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "createUpdaterArtifacts": false,
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/23parsival23/laundry-chute-configurator/releases/latest/download/latest.json"
+      ],
+      "pubkey": "DUMMY_ED25519_PUBLIC_KEY_REPLACE_BEFORE_RELEASE",
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}
