@@ -117,6 +117,7 @@ impl TriangleMesh {
     }
 
     /// Clamping ear rotated around Z by `angle_rad` with `bolt_count` circular through-holes along local Y.
+    /// When `hex_pocket_neg_y` is true, adds an outer SW 10 anti-rotation hex recess (DIN 985 M6 nut, AF 10.2 mm).
     #[allow(clippy::too_many_arguments)]
     pub fn append_clamp_ear_with_holes(
         &mut self,
@@ -127,6 +128,7 @@ impl TriangleMesh {
         angle_rad: f32,
         bolt_count: u8,
         hole_r: f32,
+        hex_pocket_neg_y: bool,
     ) {
         let count = (bolt_count.clamp(2, 5)) as usize;
         let seg_h = ear_h / (count as f32);
@@ -195,6 +197,54 @@ impl TriangleMesh {
                 let w01 = self.push_vertex(to_world(ix0, hy, iz0), bn0);
                 self.push_tri(w00, w10, w11);
                 self.push_tri(w00, w11, w01);
+            }
+
+            // Optional outer SW 10 anti-rotation hex nut collar on the -Y nut face (DfA one-handed assembly)
+            if hex_pocket_neg_y {
+                let r_af = 5.1_f32; // SW 10.2 mm across flats for DIN 985 M6 locknut (+0.2 mm print clearance)
+                let r_hex_in = r_af / (core::f32::consts::FRAC_PI_6.cos());
+                let r_hex_out = (r_hex_in + 2.8).min(hx - 0.5).min(hz - 0.5);
+                let y_face = -hy;
+                let y_tip = -hy - 5.2;
+                for side_i in 0..6_u32 {
+                    let a0 = (side_i as f32) * core::f32::consts::FRAC_PI_3;
+                    let a1 = ((side_i + 1) as f32) * core::f32::consts::FRAC_PI_3;
+                    let (s0, c0) = a0.sin_cos();
+                    let (s1, c1) = a1.sin_cos();
+                    let ix0 = r_hex_in * c0;
+                    let iz0 = z_center + r_hex_in * s0;
+                    let ix1 = r_hex_in * c1;
+                    let iz1 = z_center + r_hex_in * s1;
+                    let ox0 = r_hex_out * c0;
+                    let oz0 = z_center + r_hex_out * s0;
+                    let ox1 = r_hex_out * c1;
+                    let oz1 = z_center + r_hex_out * s1;
+                    // Front rim ring (-Y)
+                    let f0 = self.push_vertex(to_world(ix0, y_tip, iz0), n_neg_y);
+                    let f1 = self.push_vertex(to_world(ox0, y_tip, oz0), n_neg_y);
+                    let f2 = self.push_vertex(to_world(ox1, y_tip, oz1), n_neg_y);
+                    let f3 = self.push_vertex(to_world(ix1, y_tip, iz1), n_neg_y);
+                    self.push_tri(f0, f2, f1);
+                    self.push_tri(f0, f3, f2);
+                    // Outer wall
+                    let am = (a0 + a1) * 0.5;
+                    let (sm, cm) = am.sin_cos();
+                    let no = n_world(cm, 0.0, sm);
+                    let o0 = self.push_vertex(to_world(ox0, y_face, oz0), no);
+                    let o1 = self.push_vertex(to_world(ox1, y_face, oz1), no);
+                    let o2 = self.push_vertex(to_world(ox1, y_tip, oz1), no);
+                    let o3 = self.push_vertex(to_world(ox0, y_tip, oz0), no);
+                    self.push_tri(o0, o1, o2);
+                    self.push_tri(o0, o2, o3);
+                    // Inner anti-rotation flat wall
+                    let ni = n_world(-cm, 0.0, -sm);
+                    let k0 = self.push_vertex(to_world(ix0, y_tip, iz0), ni);
+                    let k1 = self.push_vertex(to_world(ix1, y_tip, iz1), ni);
+                    let k2 = self.push_vertex(to_world(ix1, y_face, iz1), ni);
+                    let k3 = self.push_vertex(to_world(ix0, y_face, iz0), ni);
+                    self.push_tri(k0, k1, k2);
+                    self.push_tri(k0, k2, k3);
+                }
             }
         }
 

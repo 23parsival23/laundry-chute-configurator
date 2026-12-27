@@ -65,7 +65,7 @@ class PdfPage {
     this.text(692, 728, 'ZEICHNUNGS-NR. / KONFIGURATION', 8.5, false);
     this.text(692, 750, `${docNo} (${preset.toUpperCase()})`, 12.5, true);
     this.text(692, 782, 'WERKSTOFF / ALLGEMEINTOLERANZ', 8.5, false);
-    this.text(692, 804, `${material.toUpperCase()} / ISO 2768-mK (mm)`, 11, false);
+    this.text(692, 804, `${material.toUpperCase()} / ISO 2768:2026-m / ISO 22081`, 10.5, false);
     this.text(1022, 728, 'BLATT', 8.5, false);
     this.text(1022, 750, sheet, 13, true);
     this.text(1022, 782, 'FORMAT', 8.5, false);

@@ -138,7 +138,8 @@ fn build_clamp_sleeve(cfg: &ChuteConfig) -> PartMesh {
             ear_h,
             ang,
             cfg.clamp_bolt_count,
-            3.2, // M6 clearance hole radius (Ø 6.4 mm)
+            3.2,        // M6 clearance hole radius (Ø 6.4 mm)
+            side < 0.0, // SW 10 anti-rotation hex pocket on nut-side ear (-Y)
         );
     }
 
