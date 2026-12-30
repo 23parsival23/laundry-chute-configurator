@@ -1,6 +1,7 @@
 /** Lightweight WebGL2 renderer with DPR resize, mouse-centered zoom, orbit/pan, XZ section cut & flap rotation. */
 
 import type { PartBuffers } from '../types';
+import { getNavPreset, type DragAction, type NavPresetId } from '../navigation/presets';
 
 interface GpuPart {
   readonly index: number;
@@ -24,6 +25,8 @@ export class WebGL2Viewport {
   private pivotX = 163.7;
   private pivotZ = 0;
   private bgColor: [number, number, number] = [0.106, 0.122, 0.149]; // #1b1f26 SolidCraft Slate
+  private navPresetId: NavPresetId = 'solidworks';
+  private stressOverrides: (readonly [number, number, number] | null)[] = [];
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, preserveDrawingBuffer: true });
@@ -131,6 +134,15 @@ export class WebGL2Viewport {
     this.render();
   }
 
+  public setNavPreset(id: NavPresetId): void {
+    this.navPresetId = id;
+  }
+
+  public setStressOverrides(colors: (readonly [number, number, number] | null)[]): void {
+    this.stressOverrides = colors;
+    this.render();
+  }
+
   public render(): void {
     const gl = this.gl;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
@@ -168,20 +180,28 @@ export class WebGL2Viewport {
       // Parts 1..4 (lid monolith, bullet body, bullet lid, seal ring) swing around hinge axis.
       const moves = part.index >= 1 && part.index <= 4;
       if (uModel) gl.uniformMatrix4fv(uModel, false, moves ? flapModel : identity);
-      if (uColor) gl.uniform4f(uColor, part.color[0], part.color[1], part.color[2], part.color[3]);
+      const override = this.stressOverrides[part.index] ?? null;
+      if (uColor) {
+        if (override) {
+          gl.uniform4f(uColor, override[0], override[1], override[2], part.color[3]);
+        } else {
+          gl.uniform4f(uColor, part.color[0], part.color[1], part.color[2], part.color[3]);
+        }
+      }
       gl.bindVertexArray(part.vao);
       gl.drawElements(gl.TRIANGLES, part.count, gl.UNSIGNED_INT, 0);
     }
   }
 
   private bindCameraEvents(): void {
-    let mode: 'none' | 'orbit' | 'pan' = 'none';
+    let mode: DragAction = 'none';
     let lastX = 0;
     let lastY = 0;
 
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     this.canvas.addEventListener('pointerdown', (e) => {
-      mode = e.button === 2 || e.button === 1 || e.shiftKey ? 'pan' : 'orbit';
+      const preset = getNavPreset(this.navPresetId);
+      mode = preset.resolveDrag(e.button, e.shiftKey, e.ctrlKey || e.metaKey, e.altKey);
       lastX = e.clientX;
       lastY = e.clientY;
       this.canvas.setPointerCapture(e.pointerId);
@@ -196,6 +216,8 @@ export class WebGL2Viewport {
       if (mode === 'orbit') {
         this.yaw -= dx * 0.007;
         this.pitch = Math.max(-1.48, Math.min(1.48, this.pitch + dy * 0.007));
+      } else if (mode === 'zoom') {
+        this.distance = Math.max(160, Math.min(2600, this.distance * (1 + dy * 0.006)));
       } else {
         const panScale = this.distance * 0.0014;
         this.target[0] -= dx * panScale * Math.cos(this.yaw);

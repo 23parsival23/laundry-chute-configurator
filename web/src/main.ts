@@ -26,6 +26,26 @@ import {
   checkPrintBedFit,
   estimatePrintAndCost,
 } from './features/engineering';
+import {
+  DEFAULT_TWIN_INPUT,
+  FILL_MATERIALS,
+  calculateShortestCounterweight,
+  optimizeParamsForTargetLife,
+  runDigitalTwinAnalysis,
+  stressToHeatmapRgb,
+  type DigitalTwinInput,
+} from './features/digitalTwin';
+import {
+  DEFAULT_APP_SETTINGS,
+  applyAppSettingsToDom,
+  loadAppSettings,
+  renderSettingsModalBody,
+  saveAppSettings,
+  type AppSettings,
+  type ColorVisionMode,
+  type SettingsPageId,
+} from './ui/settingsModal';
+import type { NavPresetId } from './navigation/presets';
 import type { WorkerRequest, WorkerResponse } from './worker/geometryWorker';
 
 const APP_VERSION = '0.1.4';
@@ -41,6 +61,12 @@ let lastMechanics: MechanicsSummary | null = null;
 let animHandle: number | null = null;
 let currentUpdate: AvailableUpdate | null = null;
 let lastManualCheckMs = 0;
+let appSettings: AppSettings = loadAppSettings();
+let draftSettings: AppSettings = { ...appSettings };
+let activeSettingsPage: SettingsPageId = 'appearance';
+let twinEnabled = false;
+let twinInput: DigitalTwinInput = { ...DEFAULT_TWIN_INPUT };
+let slowMoFactor = 1.0;
 
 function downloadBlob(bytes: BlobPart, filename: string, mime: string): void {
   const blob = new Blob([bytes], { type: mime });
@@ -60,7 +86,8 @@ function downloadDataUrl(dataUrl: string, filename: string): void {
 }
 
 function init(): void {
-  document.documentElement.dataset.theme = theme;
+  applyAppSettingsToDom(appSettings);
+  theme = appSettings.theme;
   const isTauri = '__TAURI_INTERNALS__' in window;
   if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
     if (isTauri) {
@@ -110,6 +137,7 @@ function init(): void {
               ${SUPPORTED_LOCALES.map((l) => `<option value="${l.code}" ${l.code === locale ? 'selected' : ''}>${l.label}</option>`).join('')}
             </select>
           </label>
+          <button id="btnSettings" type="button" class="btn">⚙ Einstellungen</button>
           <button id="btnUpdate" type="button" class="btn btn-primary"></button>
         </div>
       </header>
@@ -158,9 +186,23 @@ function init(): void {
               <input id="clampRot" type="range" min="30" max="330" step="1" value="${state.clampRotationDeg}" />
             </label>
             <label class="field">
-              <span class="field-row"><span>Schrauben (M6×45)</span><strong id="boltLbl">${state.clampBoltCount}×</strong></span>
+              <span class="field-row"><span>Schraubenanzahl</span><strong id="boltLbl">${state.clampBoltCount}× M${state.clampBoltSizeMm}</strong></span>
               <input id="boltCount" type="range" min="2" max="5" step="1" value="${state.clampBoltCount}" />
             </label>
+            <div class="field-grid">
+              <label class="field">Schraubengröße
+                <select id="boltSize">
+                  <option value="4" ${state.clampBoltSizeMm === 4 ? 'selected' : ''}>M4 (kompakt)</option>
+                  <option value="5" ${state.clampBoltSizeMm === 5 ? 'selected' : ''}>M5 (empfohlen)</option>
+                  <option value="6" ${state.clampBoltSizeMm === 6 ? 'selected' : ''}>M6 (massiv)</option>
+                  <option value="8" ${state.clampBoltSizeMm === 8 ? 'selected' : ''}>M8 (Schwerlast)</option>
+                </select>
+              </label>
+              <label class="field">
+                <span class="field-row"><span>Eckenradius</span><strong id="cornerRLbl">${state.clampCornerRadiusMm} mm</strong></span>
+                <input id="cornerR" type="range" min="0" max="8" step="0.5" value="${state.clampCornerRadiusMm}" />
+              </label>
+            </div>
           </section>
 
           <section class="card">
@@ -179,6 +221,29 @@ function init(): void {
                 <input id="cwDrop" type="number" min="0" max="30" step="1" value="${state.leverDropAngleDeg}" />
               </label>
             </div>
+            <div class="field-grid">
+              <label class="field">Form
+                <select id="cwShape">
+                  <option value="bullet" ${state.counterweightShape === 'bullet' ? 'selected' : ''}>Patrone (stromlinienf.)</option>
+                  <option value="l_shape" ${state.counterweightShape === 'l_shape' ? 'selected' : ''}>L-förmig (kompakt)</option>
+                </select>
+              </label>
+              <label class="field">Füllmaterial
+                <select id="fillMat">
+                  ${FILL_MATERIALS.map((f) => `<option value="${f.id}" ${f.id === state.fillMaterialId ? 'selected' : ''}>${f.label}</option>`).join('')}
+                </select>
+              </label>
+              <label class="field">Wandstärke (mm)
+                <input id="cwWall" type="number" min="3" max="10" step="0.5" value="${state.counterweightWallMm}" />
+              </label>
+              <label class="field">Infill (%)
+                <input id="cwInfill" type="number" min="20" max="100" step="5" value="${state.counterweightInfillPct}" />
+              </label>
+            </div>
+            <label class="field-row">
+              <span>Standardrundfeder (EN 13906-3 · Schließhilfe)</span>
+              <input id="springOn" type="checkbox" ${state.torsionSpringEnabled ? 'checked' : ''} />
+            </label>
             <label class="field-row">
               <span>Oberer Stop_Bumper_TPU (0° Hubverlust)</span>
               <input id="bumperOn" type="checkbox" ${state.bumperEnabled ? 'checked' : ''} />
@@ -187,8 +252,32 @@ function init(): void {
               <label class="field" style="flex:1">Ziel-Schließmoment (Nm)
                 <input id="targetTorque" type="number" min="0.3" max="4.0" step="0.1" value="1.5" />
               </label>
-              <button id="btnAutoCw" type="button" class="btn btn-primary" style="margin-top:16px">Auto-Auslegung</button>
+              <button id="btnAutoCw" type="button" class="btn btn-primary" style="margin-top:16px">Kürzestes berechnen</button>
             </div>
+          </section>
+
+          <section class="card">
+            <div class="field-row">
+              <h2>Digitaler Zwilling &amp; Ermüdung</h2>
+              <input id="twinOn" type="checkbox" ${twinEnabled ? 'checked' : ''} title="Spannungs-Heatmap &amp; Lebensdauer aktivieren" />
+            </div>
+            <div class="field-grid">
+              <label class="field">Wäschelast (kg)
+                <input id="twinMass" type="number" min="2" max="30" step="0.5" value="${twinInput.laundryMassKg}" />
+              </label>
+              <label class="field">Fallhöhe (m)
+                <input id="twinHeight" type="number" min="0.5" max="15" step="0.5" value="${twinInput.dropHeightM}" />
+              </label>
+              <label class="field">Einwürfe / Tag
+                <input id="twinFreq" type="number" min="1" max="100" step="1" value="${twinInput.dropsPerDay}" />
+              </label>
+              <label class="field">Ziel-Hübe
+                <input id="twinTarget" type="number" min="1000" max="500000" step="5000" value="${twinInput.targetLifeCycles}" />
+              </label>
+            </div>
+            <div id="twinStatus" class="status-box"></div>
+            <button id="btnTwinOptimize" type="button" class="btn btn-primary">Optimierte Parameter laden</button>
+            <div class="hint">Analytisch-numerischer Echtzeit-Zwilling (kein Ersatz für Offline-3D-Volumen-FEM CalculiX/Gmsh).</div>
           </section>
 
           <section class="card">
@@ -263,6 +352,12 @@ function init(): void {
 
         <section class="viewport-wrap">
           <canvas id="gl"></canvas>
+          <div id="failureBadge" class="failure-badge hidden">⚠ VERSAGEN — Bauteil überlastet!</div>
+          <div id="twinLegend" class="twin-legend hidden">
+            <span>Spannungsausnutzung (σ / σ<sub>zul</sub>)</span>
+            <div class="twin-grad"></div>
+            <div style="display:flex;justify-content:space-between"><span>0 %</span><span>50 %</span><span>≥100 % VERSAGEN</span></div>
+          </div>
           <div class="hud-top">
             <div class="hud-group">
               <button id="vIso" type="button" class="btn btn-sm">Iso</button>
@@ -273,11 +368,16 @@ function init(): void {
             </div>
             <div class="hud-group">
               <button id="btnDrop" type="button" class="btn btn-primary btn-sm"></button>
+              <button id="btnPeakFreeze" type="button" class="btn btn-sm">Max. Spannung</button>
+              <label class="field-row" style="gap:4px">
+                <span class="hint" id="slowMoLbl">1.0×</span>
+                <input id="slowMo" type="range" min="0.05" max="1" step="0.05" value="1" style="width:68px" title="Zeitlupe (Slow Motion)" />
+              </label>
               <label class="field-row" style="gap:4px">
                 <input id="secCut" type="checkbox" />
                 <span>Schnitt XZ</span>
               </label>
-              <input id="secY" type="range" min="-200" max="200" step="2" value="0" style="width:110px" />
+              <input id="secY" type="range" min="-200" max="200" step="2" value="0" style="width:90px" />
             </div>
           </div>
           <div class="hud-bottom">
@@ -288,6 +388,30 @@ function init(): void {
             <div id="metricsPill" class="metrics-pill">Linke Maustaste: Drehen · Rechte/Shift: Verschieben · Rad: Zoom am Cursor</div>
           </div>
         </section>
+      </div>
+    </div>
+
+    <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+      <div class="settings-dialog">
+        <div class="modal-header">
+          <h3 id="settingsModalTitle">⚙ Einstellungen</h3>
+          <button id="btnCloseSettings" type="button" class="btn btn-sm">✕</button>
+        </div>
+        <div class="settings-layout">
+          <nav class="settings-rail">
+            <button type="button" class="settings-nav-btn active" data-spage="appearance">🎨 Erscheinungsbild</button>
+            <button type="button" class="settings-nav-btn" data-spage="navigation">🖱 Navigation</button>
+            <button type="button" class="settings-nav-btn" data-spage="updates">↻ Updates</button>
+          </nav>
+          <div id="settingsBody" class="settings-content"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="btnSettingsReset" type="button" class="btn">Standardwerte</button>
+          <div style="flex:1"></div>
+          <button id="btnSettingsCancel" type="button" class="btn">Abbrechen</button>
+          <button id="btnSettingsApply" type="button" class="btn">Anwenden</button>
+          <button id="btnSettingsOk" type="button" class="btn btn-primary">OK</button>
+        </div>
       </div>
     </div>
 
@@ -438,11 +562,19 @@ function init(): void {
     (document.getElementById('clampRot') as HTMLInputElement).value = String(state.clampRotationDeg);
     (document.getElementById('clampLbl') as HTMLElement).textContent = `${state.clampRotationDeg}°`;
     (document.getElementById('boltCount') as HTMLInputElement).value = String(state.clampBoltCount);
-    (document.getElementById('boltLbl') as HTMLElement).textContent = `${state.clampBoltCount}×`;
+    (document.getElementById('boltLbl') as HTMLElement).textContent = `${state.clampBoltCount}× M${state.clampBoltSizeMm}`;
+    (document.getElementById('boltSize') as HTMLSelectElement).value = String(state.clampBoltSizeMm);
+    (document.getElementById('cornerR') as HTMLInputElement).value = String(state.clampCornerRadiusMm);
+    (document.getElementById('cornerRLbl') as HTMLElement).textContent = `${state.clampCornerRadiusMm} mm`;
     (document.getElementById('cwOd') as HTMLInputElement).value = String(state.bulletOdMm);
     (document.getElementById('cwLen') as HTMLInputElement).value = String(state.bulletLengthMm);
     (document.getElementById('cwKg') as HTMLInputElement).value = String(state.bulletFillMassKg);
     (document.getElementById('cwDrop') as HTMLInputElement).value = String(state.leverDropAngleDeg);
+    (document.getElementById('cwShape') as HTMLSelectElement).value = state.counterweightShape;
+    (document.getElementById('fillMat') as HTMLSelectElement).value = state.fillMaterialId;
+    (document.getElementById('cwWall') as HTMLInputElement).value = String(state.counterweightWallMm);
+    (document.getElementById('cwInfill') as HTMLInputElement).value = String(state.counterweightInfillPct);
+    (document.getElementById('springOn') as HTMLInputElement).checked = state.torsionSpringEnabled;
     (document.getElementById('bumperOn') as HTMLInputElement).checked = state.bumperEnabled;
     document.getElementById('customPipeRow')?.classList.toggle('hidden', state.pipePresetId !== 'custom');
   };
@@ -585,7 +717,40 @@ function init(): void {
   });
   document.getElementById('boltCount')?.addEventListener('input', (ev) => {
     state.clampBoltCount = Number((ev.target as HTMLInputElement).value);
-    (document.getElementById('boltLbl') as HTMLElement).textContent = `${state.clampBoltCount}×`;
+    (document.getElementById('boltLbl') as HTMLElement).textContent = `${state.clampBoltCount}× M${state.clampBoltSizeMm}`;
+    rebuild();
+  });
+  document.getElementById('boltSize')?.addEventListener('change', (ev) => {
+    state.clampBoltSizeMm = Number((ev.target as HTMLSelectElement).value);
+    (document.getElementById('boltLbl') as HTMLElement).textContent = `${state.clampBoltCount}× M${state.clampBoltSizeMm}`;
+    rebuild();
+  });
+  document.getElementById('cornerR')?.addEventListener('input', (ev) => {
+    state.clampCornerRadiusMm = Number((ev.target as HTMLInputElement).value);
+    (document.getElementById('cornerRLbl') as HTMLElement).textContent = `${state.clampCornerRadiusMm} mm`;
+    rebuild();
+  });
+  document.getElementById('cwShape')?.addEventListener('change', (ev) => {
+    state.counterweightShape = (ev.target as HTMLSelectElement).value === 'l_shape' ? 'l_shape' : 'bullet';
+    rebuild();
+  });
+  document.getElementById('fillMat')?.addEventListener('change', (ev) => {
+    state.fillMaterialId = (ev.target as HTMLSelectElement).value as ChuteParams['fillMaterialId'];
+    refreshTwin();
+    rebuild();
+  });
+  document.getElementById('cwWall')?.addEventListener('change', (ev) => {
+    state.counterweightWallMm = Number((ev.target as HTMLInputElement).value);
+    rebuild();
+  });
+  document.getElementById('cwInfill')?.addEventListener('change', (ev) => {
+    state.counterweightInfillPct = Number((ev.target as HTMLInputElement).value);
+    refreshTwin();
+    rebuild();
+  });
+  document.getElementById('springOn')?.addEventListener('change', (ev) => {
+    state.torsionSpringEnabled = (ev.target as HTMLInputElement).checked;
+    refreshTwin();
     rebuild();
   });
 
@@ -612,12 +777,152 @@ function init(): void {
   });
   document.getElementById('btnAutoCw')?.addEventListener('click', () => {
     const torque = Number((document.getElementById('targetTorque') as HTMLInputElement).value);
-    const sized = autoSizeCounterweight(torque, state.leverDropAngleDeg, state.pipeIdMm);
-    state.bulletOdMm = sized.bulletOdMm;
-    state.bulletLengthMm = sized.bulletLengthMm;
-    state.bulletFillMassKg = sized.fillMassKg;
+    const shortest = calculateShortestCounterweight(torque, state.bulletOdMm, state.counterweightWallMm, state.leverDropAngleDeg, state.fillMaterialId);
+    const fallback = autoSizeCounterweight(torque, state.leverDropAngleDeg, state.pipeIdMm);
+    state.bulletOdMm = Math.max(fallback.bulletOdMm, state.bulletOdMm);
+    state.bulletLengthMm = shortest.minLengthMm;
+    state.bulletFillMassKg = shortest.fillMassKg;
     syncInputsFromState();
+    refreshTwin();
     rebuild();
+  });
+
+  // Digital Twin controls + Slow Motion + Peak Stress Freeze + Settings Modal
+  const refreshTwin = (): void => {
+    const res = runDigitalTwinAnalysis(state, twinInput);
+    const box = document.getElementById('twinStatus');
+    const badge = document.getElementById('failureBadge');
+    const legend = document.getElementById('twinLegend');
+    if (box) {
+      box.className = `status-box ${res.failed ? 'err' : res.safetyFactor < 1.5 ? 'warn' : 'ok'}`;
+      box.innerHTML = `${res.failed ? '<strong>VERSAGEN!</strong> ' : ''}v=${res.impactVelocityMs} m/s · E=${res.kineticEnergyJ} J · F=${res.peakForceN} N<br>max σ=${res.maxStressMpa} / ${res.allowableMpa} MPa (SF=${res.safetyFactor}×) · ${res.criticalZone}<br>Lebensdauer: ~${res.estimatedCycles.toLocaleString('de-DE')} Hübe (~${res.estimatedYears} Jahre)`;
+    }
+    badge?.classList.toggle('hidden', !(twinEnabled && res.failed));
+    legend?.classList.toggle('hidden', !twinEnabled);
+    if (twinEnabled) {
+      const a = res.allowableMpa;
+      viewport.setStressOverrides([
+        stressToHeatmapRgb((res.clampBoltStressMpa * 0.35) / a),
+        stressToHeatmapRgb(res.lidBendingStressMpa / a),
+        null,
+        stressToHeatmapRgb(res.threadStressMpa / a),
+        null,
+        null,
+      ]);
+    } else {
+      viewport.setStressOverrides([]);
+    }
+  };
+  viewport.setNavPreset(appSettings.navPreset);
+  refreshTwin();
+
+  document.getElementById('twinOn')?.addEventListener('change', (ev) => {
+    twinEnabled = (ev.target as HTMLInputElement).checked;
+    refreshTwin();
+  });
+  document.getElementById('twinMass')?.addEventListener('change', (ev) => {
+    twinInput = { ...twinInput, laundryMassKg: Number((ev.target as HTMLInputElement).value) };
+    refreshTwin();
+  });
+  document.getElementById('twinHeight')?.addEventListener('change', (ev) => {
+    twinInput = { ...twinInput, dropHeightM: Number((ev.target as HTMLInputElement).value) };
+    refreshTwin();
+  });
+  document.getElementById('twinFreq')?.addEventListener('change', (ev) => {
+    twinInput = { ...twinInput, dropsPerDay: Number((ev.target as HTMLInputElement).value) };
+    refreshTwin();
+  });
+  document.getElementById('twinTarget')?.addEventListener('change', (ev) => {
+    twinInput = { ...twinInput, targetLifeCycles: Number((ev.target as HTMLInputElement).value) };
+    refreshTwin();
+  });
+  document.getElementById('btnTwinOptimize')?.addEventListener('click', () => {
+    Object.assign(state, optimizeParamsForTargetLife(state, twinInput));
+    twinEnabled = true;
+    (document.getElementById('twinOn') as HTMLInputElement).checked = true;
+    syncInputsFromState();
+    refreshTwin();
+    rebuild();
+  });
+  document.getElementById('slowMo')?.addEventListener('input', (ev) => {
+    slowMoFactor = Number((ev.target as HTMLInputElement).value);
+    (document.getElementById('slowMoLbl') as HTMLElement).textContent = `${slowMoFactor.toFixed(2)}×`;
+  });
+  document.getElementById('btnPeakFreeze')?.addEventListener('click', () => {
+    if (animHandle !== null) {
+      cancelAnimationFrame(animHandle);
+      animHandle = null;
+    }
+    const peakDeg = state.bumperEnabled ? 91.3 : 92.0;
+    twinEnabled = true;
+    (document.getElementById('twinOn') as HTMLInputElement).checked = true;
+    openSlider.value = String(peakDeg);
+    openLbl.textContent = `${peakDeg.toFixed(1)}°`;
+    viewport.setOpenAngle(peakDeg);
+    refreshTwin();
+  });
+
+  // SolidCraft-style Settings Modal wiring
+  const settingsModal = document.getElementById('settingsModal');
+  const settingsBody = document.getElementById('settingsBody');
+  const renderSettingsPage = (): void => {
+    if (!settingsBody) return;
+    settingsBody.innerHTML = renderSettingsModalBody(activeSettingsPage, draftSettings);
+    settingsBody.querySelector('#setTheme')?.addEventListener('change', (ev) => {
+      draftSettings.theme = (ev.target as HTMLSelectElement).value === 'navy' ? 'navy' : 'solidcraft';
+    });
+    settingsBody.querySelector('#setScaleRange')?.addEventListener('input', (ev) => {
+      draftSettings.uiScalePct = Number((ev.target as HTMLInputElement).value);
+      const lbl = settingsBody.querySelector('#setScaleLbl');
+      if (lbl) lbl.textContent = `${draftSettings.uiScalePct} %`;
+    });
+    settingsBody.querySelectorAll('[data-scale]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        draftSettings.uiScalePct = Number((btn as HTMLElement).dataset.scale);
+        renderSettingsPage();
+      });
+    });
+    settingsBody.querySelectorAll('[data-cvd]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        draftSettings.colorVision = ((btn as HTMLElement).dataset.cvd ?? 'off') as ColorVisionMode;
+        renderSettingsPage();
+      });
+    });
+    settingsBody.querySelector('#setNavPreset')?.addEventListener('change', (ev) => {
+      draftSettings.navPreset = (ev.target as HTMLSelectElement).value as NavPresetId;
+      renderSettingsPage();
+    });
+  };
+  const applyDraft = (): void => {
+    appSettings = { ...draftSettings };
+    saveAppSettings(appSettings);
+    applyAppSettingsToDom(appSettings);
+    viewport.setNavPreset(appSettings.navPreset);
+    if (appSettings.theme === 'navy') viewport.setBackgroundColor(0.043, 0.071, 0.125);
+    else viewport.setBackgroundColor(0.106, 0.122, 0.149);
+  };
+  document.getElementById('btnSettings')?.addEventListener('click', () => {
+    draftSettings = { ...appSettings };
+    renderSettingsPage();
+    settingsModal?.classList.remove('hidden');
+  });
+  settingsModal?.querySelectorAll('[data-spage]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeSettingsPage = ((btn as HTMLElement).dataset.spage ?? 'appearance') as SettingsPageId;
+      settingsModal.querySelectorAll('[data-spage]').forEach((b) => b.classList.toggle('active', b === btn));
+      renderSettingsPage();
+    });
+  });
+  document.getElementById('btnCloseSettings')?.addEventListener('click', () => settingsModal?.classList.add('hidden'));
+  document.getElementById('btnSettingsCancel')?.addEventListener('click', () => settingsModal?.classList.add('hidden'));
+  document.getElementById('btnSettingsReset')?.addEventListener('click', () => {
+    draftSettings = { ...DEFAULT_APP_SETTINGS };
+    renderSettingsPage();
+  });
+  document.getElementById('btnSettingsApply')?.addEventListener('click', applyDraft);
+  document.getElementById('btnSettingsOk')?.addEventListener('click', () => {
+    applyDraft();
+    settingsModal?.classList.add('hidden');
   });
 
   // Bed & cost
@@ -656,7 +961,7 @@ function init(): void {
   document.getElementById('btnDrop')?.addEventListener('click', () => {
     if (animHandle !== null) cancelAnimationFrame(animHandle);
     const start = performance.now();
-    const durationMs = 2400;
+    const durationMs = 2400 / Math.max(0.05, slowMoFactor);
     const step = (now: number): void => {
       const t = (now - start) / durationMs;
       if (t >= 1) {

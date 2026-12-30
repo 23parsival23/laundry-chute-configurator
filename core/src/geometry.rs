@@ -120,13 +120,22 @@ fn build_clamp_sleeve(cfg: &ChuteConfig) -> PartMesh {
         true,
     );
 
-    // 3. Rotatable single-side M6 clamping ears (30..330 deg) with REAL Ø6.4 mm bolt through-holes
-    let ear_len = 26.0_f32;
-    let ear_r = r_out + ear_len * 0.5 - 2.5;
+    // 3. Rotatable single-side clamping ears (30..330 deg) sized proportionally to bolt size (M4/M5/M6/M8)
+    let bolt_d = cfg.clamp_bolt_size_mm.clamp(4.0, 8.0);
+    let (hole_r, hex_af, ear_len, ear_t_base) = if bolt_d <= 4.1 {
+        (2.25_f32, 7.2_f32, 17.0_f32, 9.5_f32) // M4 DIN 912 / 985
+    } else if bolt_d <= 5.1 {
+        (2.75_f32, 8.2_f32, 20.0_f32, 11.5_f32) // M5 DIN 912 / 985
+    } else if bolt_d <= 6.1 {
+        (3.20_f32, 10.2_f32, 24.0_f32, 14.0_f32) // M6 DIN 912 / 985
+    } else {
+        (4.20_f32, 13.2_f32, 30.0_f32, 17.0_f32) // M8 DIN 912 / 985
+    };
+    let ear_r = r_out + ear_len * 0.5 - 2.0;
     let (sa, ca) = ang.sin_cos();
     let ear_h = (h - t - 10.0).max(24.0);
     let ear_z = t + 5.0 + ear_h * 0.5;
-    let ear_t = cfg.clamp_ear_thickness_mm.0.min((cfg.pipe_od_mm.0 * 0.10).max(10.0));
+    let ear_t = ear_t_base.min(cfg.clamp_ear_thickness_mm.0.max(ear_t_base));
     for side in [-1.0_f32, 1.0_f32] {
         let offset = side * (gap * 0.5 + ear_t * 0.5);
         let cx = ear_r * ca - offset * sa;
@@ -138,8 +147,10 @@ fn build_clamp_sleeve(cfg: &ChuteConfig) -> PartMesh {
             ear_h,
             ang,
             cfg.clamp_bolt_count,
-            3.2,        // M6 clearance hole radius (Ø 6.4 mm)
-            side < 0.0, // SW 10 anti-rotation hex pocket on nut-side ear (-Y)
+            hole_r,
+            hex_af,
+            cfg.clamp_corner_radius_mm,
+            side < 0.0, // Anti-rotation hex collar on nut-side ear (-Y)
         );
     }
 
@@ -283,6 +294,13 @@ fn build_counterweight_body(cfg: &ChuteConfig) -> PartMesh {
     m.append_revolve_z(&profile, cfg.mesh_segments.min(64));
 
     let tilt_from_z = core::f32::consts::FRAC_PI_2 + cfg.lever_drop_angle_deg.to_rad().0;
+    if cfg.counterweight_shape == 1 {
+        // Optional compact L-shaped counterweight (shorter lever swing, dense low-profile mass block)
+        let block_w = (cfg.bullet_od_mm.0 * 1.15).max(46.0);
+        let block_h = (cfg.bullet_length_mm.0 * 0.44).max(38.0);
+        m.append_box([0.0, 0.0, s2 + block_h * 0.30], [block_w * 0.68, block_w, block_h]);
+        m.append_box([block_w * 0.32, 0.0, s2 + block_h * 0.10], [block_w * 0.58, block_w, block_h * 0.60]);
+    }
     m.transform_rotate_y_then_translate(tilt_from_z, [cfg.hinge_x_mm(), 0.0, 0.0]);
 
     PartMesh {
@@ -297,15 +315,61 @@ fn build_counterweight_lid(cfg: &ChuteConfig) -> PartMesh {
     let mut m = TriangleMesh::new();
     let r_cap = (cfg.cap_thread_d_mm.0 * 0.5 - 0.15).max(8.0);
     let scale = (cfg.bullet_length_mm.0 / 198.0).clamp(0.55, 1.25);
-    let s_end = 16.0 * scale + cfg.bullet_length_mm.0;
+    // Offset outer face slightly inside body rim (0.8 mm) so zero coplanar z-fighting occurs.
+    let s_end = 16.0 * scale + cfg.bullet_length_mm.0 - 0.8;
     let s_start = s_end - 12.0;
+    let slot_d = 3.8_f32;
+    let slot_half_w = 2.4_f32;
+    let slot_half_l = (r_cap * 0.62).max(10.0);
+    let s_slot = s_end - slot_d;
+
+    // Outer skirt ring + bottom face (open top recessed for real coin slot)
     let profile = [
         [0.01, s_start],
         [r_cap, s_start],
         [r_cap, s_end],
-        [0.01, s_end],
+        [r_cap - 1.2, s_end],
+        [r_cap - 1.2, s_slot],
+        [0.01, s_slot],
     ];
     m.append_revolve_z(&profile, cfg.mesh_segments.min(64));
+
+    // Raised two D-shaped cap lands flanking a crisp rectangular coin slot (Münzschlitz, 4.8 × 3.8 mm)
+    let segs = 28_u32;
+    let r_land = r_cap - 1.2;
+    for side in [-1.0_f32, 1.0_f32] {
+        let y0 = side * slot_half_w;
+        let x_span = (r_land * r_land - slot_half_w * slot_half_w).max(1.0).sqrt().min(slot_half_l);
+        let land_w = (r_land - slot_half_w).max(2.0);
+        let land_cy = side * (slot_half_w + land_w * 0.42);
+        m.append_box([0.0, land_cy, s_slot + slot_d * 0.5], [x_span * 1.48, land_w * 0.82, slot_d]);
+        let a_min = (y0 / r_land).clamp(-1.0, 1.0).asin();
+        for i in 0..segs {
+            let t0 = (i as f32) / (segs as f32);
+            let t1 = ((i + 1) as f32) / (segs as f32);
+            let a0 = if side > 0.0 {
+                a_min + t0 * (core::f32::consts::PI - 2.0 * a_min)
+            } else {
+                -a_min - t0 * (core::f32::consts::PI - 2.0 * a_min)
+            };
+            let a1 = if side > 0.0 {
+                a_min + t1 * (core::f32::consts::PI - 2.0 * a_min)
+            } else {
+                -a_min - t1 * (core::f32::consts::PI - 2.0 * a_min)
+            };
+            let p0 = [r_land * a0.cos(), r_land * a0.sin(), s_end];
+            let p1 = [r_land * a1.cos(), r_land * a1.sin(), s_end];
+            let pc = [0.0, side * slot_half_w, s_end];
+            let v0 = m.push_vertex(pc, [0.0, 0.0, 1.0]);
+            let v1 = m.push_vertex(p0, [0.0, 0.0, 1.0]);
+            let v2 = m.push_vertex(p1, [0.0, 0.0, 1.0]);
+            if side > 0.0 {
+                m.push_tri(v0, v1, v2);
+            } else {
+                m.push_tri(v0, v2, v1);
+            }
+        }
+    }
     let tilt_from_z = core::f32::consts::FRAC_PI_2 + cfg.lever_drop_angle_deg.to_rad().0;
     m.transform_rotate_y_then_translate(tilt_from_z, [cfg.hinge_x_mm(), 0.0, 0.0]);
 
@@ -313,7 +377,7 @@ fn build_counterweight_lid(cfg: &ChuteConfig) -> PartMesh {
         id: PartId::CounterweightLid,
         mesh: m,
         print_face_normal: [0.0, 0.0, -1.0],
-        color_rgba: [0.60, 0.64, 0.68, 1.0],
+        color_rgba: [0.56, 0.60, 0.65, 1.0],
     }
 }
 
@@ -371,5 +435,27 @@ mod tests {
         assert!(text.contains("id=\"3\"><metadata key=\"name\" value=\"Seal_Ring_TPU\""));
         assert!(text.contains("id=\"4\"><metadata key=\"name\" value=\"CW_Bullet_Body\""));
         assert!(text.contains("id=\"6\"><metadata key=\"name\" value=\"Stop_Bumper_TPU\""));
+    }
+
+    #[test]
+    fn bolt_count_and_size_change_clamp_geometry() {
+        let mut c2 = ChuteConfig::dn300_v5();
+        c2.clamp_bolt_count = 2;
+        c2.clamp_bolt_size_mm = 4.0;
+        let mut c5 = ChuteConfig::dn300_v5();
+        c5.clamp_bolt_count = 5;
+        c5.clamp_bolt_size_mm = 8.0;
+        let a2 = build_assembly(&c2).expect("2x M4 valid");
+        let a5 = build_assembly(&c5).expect("5x M8 valid");
+        assert!(a5.parts[0].mesh.triangle_count() > a2.parts[0].mesh.triangle_count());
+    }
+
+    #[test]
+    fn counterweight_lid_has_coin_slot_and_l_shape_builds() {
+        let mut cfg = ChuteConfig::dn300_v5();
+        cfg.counterweight_shape = 1;
+        let asm = build_assembly(&cfg).expect("L-shaped counterweight valid");
+        assert!(asm.parts[4].mesh.triangle_count() > 300);
+        assert!(asm.parts[3].mesh.triangle_count() > 500);
     }
 }

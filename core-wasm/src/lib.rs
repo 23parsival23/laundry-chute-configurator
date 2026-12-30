@@ -32,6 +32,19 @@ impl WasmChuteConfig {
         self.inner.clamp_rotation_deg = Deg(clamp_rotation_deg);
     }
 
+    pub fn set_clamp(&mut self, bolt_count: u8, bolt_size_mm: f32, corner_radius_mm: f32) {
+        self.inner.clamp_bolt_count = bolt_count.clamp(2, 5);
+        self.inner.clamp_bolt_size_mm = bolt_size_mm.clamp(4.0, 8.0);
+        self.inner.clamp_corner_radius_mm = corner_radius_mm.clamp(0.0, 10.0);
+    }
+
+    pub fn set_counterweight_options(&mut self, shape_code: u8, wall_mm: f32, fill_density_kg_m3: f32, infill_pct: u8) {
+        self.inner.counterweight_shape = if shape_code == 1 { 1 } else { 0 };
+        self.inner.bullet_wall_mm = Mm(wall_mm.clamp(3.0, 12.0));
+        self.inner.fill_density_kg_m3 = fill_density_kg_m3.clamp(1000.0, 19300.0);
+        self.inner.counterweight_infill_pct = infill_pct.clamp(20, 100);
+    }
+
     pub fn set_counterweight(&mut self, od_mm: f32, length_mm: f32, fill_mass_kg: f32, drop_deg: f32) {
         self.inner.bullet_od_mm = Mm(od_mm);
         self.inner.bullet_length_mm = Mm(length_mm);
