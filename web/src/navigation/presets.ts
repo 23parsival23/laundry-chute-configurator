@@ -13,7 +13,8 @@ export type NavPresetId =
   | 'maya'
   | 'tinkercad'
   | 'blender'
-  | 'openscad';
+  | 'openscad'
+  | 'hfss';
 
 export type DragAction = 'none' | 'orbit' | 'pan' | 'zoom';
 
@@ -255,6 +256,22 @@ export const NAV_PRESETS: readonly NavPreset[] = [
     resolveDrag: (btn, shift) => {
       if (btn === 2 && shift) return 'zoom';
       if (btn === 2 || btn === 1) return 'pan';
+      return 'orbit';
+    },
+  },
+  {
+    id: 'hfss',
+    label: 'HFSS (Alt+links verschieben)',
+    highlightButton: 'M',
+    rows: [
+      { keys: ['Umschalt', 'Alt/Option', 'Links ziehen'], action: 'Ansicht zoomen' },
+      { keys: ['Alt/Option', 'Links ziehen'], action: 'Ansicht verschieben' },
+      { keys: ['Mausrad'], action: 'Zoomen zum Mauszeiger' },
+    ],
+    resolveDrag: (btn, shift, _ctrl, alt) => {
+      if (alt && shift) return 'zoom';
+      if (alt && btn === 0) return 'pan';
+      if (btn === 1) return 'pan';
       return 'orbit';
     },
   },
