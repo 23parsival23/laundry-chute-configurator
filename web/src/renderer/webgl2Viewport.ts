@@ -23,6 +23,7 @@ export class WebGL2Viewport {
   private openAngleDeg = 0;
   private pivotX = 163.7;
   private pivotZ = 0;
+  private bgColor: [number, number, number] = [0.106, 0.122, 0.149]; // #1b1f26 SolidCraft Slate
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, preserveDrawingBuffer: true });
@@ -125,10 +126,15 @@ export class WebGL2Viewport {
     this.render();
   }
 
+  public setBackgroundColor(r: number, g: number, b: number): void {
+    this.bgColor = [r, g, b];
+    this.render();
+  }
+
   public render(): void {
     const gl = this.gl;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    gl.clearColor(0.055, 0.086, 0.145, 1.0);
+    gl.clearColor(this.bgColor[0], this.bgColor[1], this.bgColor[2], 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.useProgram(this.program);
 
