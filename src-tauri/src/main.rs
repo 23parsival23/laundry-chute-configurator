@@ -23,6 +23,12 @@ fn main() {
             }
             Ok(())
         })
+        .on_window_event(|window, event| {
+            // Ensure WebView2 child handles cannot linger and lock the executable during upgrades/uninstalls.
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                std::process::exit(0);
+            }
+        })
         .run(tauri::generate_context!())
         .expect("Fehler beim Starten der Tauri-Anwendung");
 }
