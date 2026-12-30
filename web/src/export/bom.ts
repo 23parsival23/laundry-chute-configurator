@@ -51,9 +51,9 @@ export function buildFullBom(p: ChuteParams): BomLine[] {
   lines.push(
     { pos: nextPos++, category: 'purchased', name: 'Scharnierwelle', qty: 1, unit: 'Stk.', spec: `Edelstahl A2 Ø 8 h6 × ${d.shaftLenMm} mm`, note: `Alternativ M8×${d.shaftLenMm + 8} DIN 912 A2` },
     { pos: nextPos++, category: 'purchased', name: 'Rillenkugellager', qty: 2, unit: 'Stk.', spec: '608-2RS (DIN 625) · Ø22 × Ø8 × 7 mm', note: 'Beidseitig abgedichtet' },
-    { pos: nextPos++, category: 'purchased', name: 'Zylinderschrauben', qty: boltCount, unit: 'Stk.', spec: 'M6 × 45 DIN 912 A2', note: 'Klemmflansch' },
-    { pos: nextPos++, category: 'purchased', name: 'Unterlegscheiben (groß)', qty: boltCount * 2, unit: 'Stk.', spec: 'M6 DIN 9021 A2 (Ø18 × 1,6 mm)', note: 'Lastverteilung auf Kunststoff' },
-    { pos: nextPos++, category: 'purchased', name: 'Sicherungsmuttern', qty: boltCount, unit: 'Stk.', spec: 'M6 DIN 985 A2', note: 'Selbstsichernd' },
+    { pos: nextPos++, category: 'purchased', name: 'Zylinderschrauben', qty: boltCount, unit: 'Stk.', spec: `M${p.clampBoltSizeMm} × ${p.clampBoltSizeMm <= 5 ? 35 : 45} DIN 912 A2`, note: 'Klemmflansch' },
+    { pos: nextPos++, category: 'purchased', name: 'Unterlegscheiben (groß)', qty: boltCount * 2, unit: 'Stk.', spec: `M${p.clampBoltSizeMm} DIN 9021 A2`, note: 'Lastverteilung auf Kunststoff' },
+    { pos: nextPos++, category: 'purchased', name: 'Sicherungsmuttern', qty: boltCount, unit: 'Stk.', spec: `M${p.clampBoltSizeMm} DIN 985 A2`, note: 'Selbstsichernd' },
     { pos: nextPos++, category: 'purchased', name: 'Füllgranulat', qty: Number(p.bulletFillMassKg.toFixed(2)), unit: 'kg', spec: 'Stahlkugeln Ø 3–4 mm', note: 'Feinabstimmung nach Zugkraft' },
     { pos: nextPos++, category: 'purchased', name: 'Klebstoff (flexibel)', qty: 1, unit: 'Stk.', spec: 'Cyanacrylat flexibel (z. B. Loctite 406)', note: 'TPU-Ring & oberer Puffer' },
     { pos: nextPos++, category: 'purchased', name: 'Fallrohr (Referenz)', qty: 1, unit: 'Stk.', spec: `KG Rohr Ø ${p.pipeOdMm} / ${p.pipeIdMm} mm`, note: 'EN 1401-1 PVC-U' },

@@ -1,5 +1,8 @@
 /** Unit-explicit TypeScript configuration model (mirrors Rust `ChuteConfig`). */
 
+export type FillMaterialId = 'steel_shot' | 'lead_shot' | 'tungsten' | 'concrete' | 'sand';
+export type CounterweightShape = 'bullet' | 'l_shape';
+
 export interface ChuteParams {
   pipePresetId: string;
   pipeOdMm: number;
@@ -10,6 +13,8 @@ export interface ChuteParams {
   clampEarThicknessMm: number;
   clampGapMm: number;
   clampBoltCount: number;
+  clampBoltSizeMm: number; // 4, 5, 6, 8
+  clampCornerRadiusMm: number;
   lidThicknessMm: number;
   tpuRingWidthMm: number;
   leverDropAngleDeg: number;
@@ -18,6 +23,11 @@ export interface ChuteParams {
   bulletOdMm: number;
   bulletLengthMm: number;
   bulletFillMassKg: number;
+  counterweightShape: CounterweightShape;
+  counterweightWallMm: number;
+  counterweightInfillPct: number;
+  fillMaterialId: FillMaterialId;
+  torsionSpringEnabled: boolean;
   bumperEnabled: boolean;
   bumperContactAngleDeg: number;
   materialId: string;
@@ -55,6 +65,8 @@ export const DEFAULT_PARAMS: ChuteParams = {
   clampEarThicknessMm: 16.0,
   clampGapMm: 3.0,
   clampBoltCount: 3,
+  clampBoltSizeMm: 5,
+  clampCornerRadiusMm: 5,
   lidThicknessMm: 16.0,
   tpuRingWidthMm: 8.0,
   leverDropAngleDeg: 15.0,
@@ -63,6 +75,11 @@ export const DEFAULT_PARAMS: ChuteParams = {
   bulletOdMm: 62.0,
   bulletLengthMm: 198.0,
   bulletFillMassKg: 1.20,
+  counterweightShape: 'bullet',
+  counterweightWallMm: 5.0,
+  counterweightInfillPct: 100,
+  fillMaterialId: 'steel_shot',
+  torsionSpringEnabled: false,
   bumperEnabled: true,
   bumperContactAngleDeg: 91.3,
   materialId: 'petg',

@@ -451,3 +451,134 @@ button.btn-sm {
 .hidden {
   display: none !important;
 }
+
+/* v0.2.0: SolidCraft Settings Modal, Mouse Diagram, Color-Vision & Digital Twin FEM/Failure HUD */
+:root[data-cvd="protan"] .app-shell { filter: saturate(0.85) hue-rotate(-14deg); }
+:root[data-cvd="deutan"] .app-shell { filter: saturate(0.85) hue-rotate(12deg); }
+:root[data-cvd="tritan"] .app-shell { filter: saturate(0.9) hue-rotate(24deg); }
+
+.settings-dialog {
+  width: min(820px, 95vw);
+  max-height: 88vh;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+}
+
+.settings-layout {
+  display: grid;
+  grid-template-columns: 190px 1fr;
+  min-height: 380px;
+  overflow: hidden;
+}
+
+.settings-rail {
+  background: var(--bg);
+  border-right: 1px solid var(--border);
+  padding: 12px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.settings-nav-btn {
+  text-align: left;
+  padding: 8px 12px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.settings-nav-btn.active {
+  background: var(--primary);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.settings-content {
+  padding: 18px 22px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.settings-content h3 { margin: 0; font-size: 18px; color: var(--heading); }
+.settings-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.settings-group { border-top: 1px solid var(--border); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.settings-group-title { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.pill-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.cvd-badges { display: flex; gap: 8px; margin-top: 4px; }
+.badge-ok, .badge-warn, .badge-err { padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+.badge-ok { background: var(--ok-bg); color: var(--ok-text); border: 1px solid var(--ok-border); }
+.badge-warn { background: #1e3a5f; color: #bfdbfe; border: 1px solid #60a5fa; }
+.badge-err { background: #7f1d1d; color: #ffffff; border: 1px solid #f87171; }
+
+.nav-preview-card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 16px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px;
+  align-items: center;
+}
+
+.mouse-box { background: var(--bg); padding: 8px; border-radius: 8px; }
+.binding-list { display: flex; flex-direction: column; gap: 8px; }
+.binding-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; }
+.kbd-group { display: flex; gap: 4px; flex-wrap: wrap; }
+kbd {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 11px;
+  color: var(--text);
+}
+
+.failure-badge {
+  position: absolute;
+  top: 56px;
+  right: 16px;
+  z-index: 20;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: #7f1d1d;
+  border: 2px solid #f87171;
+  color: #ffffff;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.twin-legend {
+  position: absolute;
+  bottom: 52px;
+  left: 16px;
+  z-index: 10;
+  background: rgba(27, 31, 38, 0.90);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.twin-grad {
+  height: 8px;
+  width: 170px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #144cd9 0%, #1fc7c4 38%, #f2b31f 72%, #b80a0a 100%);
+}

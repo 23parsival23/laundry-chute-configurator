@@ -116,8 +116,9 @@ impl TriangleMesh {
         }
     }
 
-    /// Clamping ear rotated around Z by `angle_rad` with `bolt_count` circular through-holes along local Y.
-    /// When `hex_pocket_neg_y` is true, adds an outer SW 10 anti-rotation hex recess (DIN 985 M6 nut, AF 10.2 mm).
+    /// Volumetric clamping ear rotated around Z by `angle_rad` with `bolt_count` circular through-holes
+    /// along local Y, rounded outer top/bottom corners (no chopped corner triangles!), and size-matched
+    /// anti-rotation hex nut collars on the `-Y` nut face (DfA one-handed assembly).
     #[allow(clippy::too_many_arguments)]
     pub fn append_clamp_ear_with_holes(
         &mut self,
@@ -128,6 +129,8 @@ impl TriangleMesh {
         angle_rad: f32,
         bolt_count: u8,
         hole_r: f32,
+        hex_af_mm: f32,
+        corner_radius_mm: f32,
         hex_pocket_neg_y: bool,
     ) {
         let count = (bolt_count.clamp(2, 5)) as usize;
@@ -135,6 +138,7 @@ impl TriangleMesh {
         let hx = ear_len * 0.5;
         let hy = ear_t * 0.5;
         let r = hole_r.min(hx * 0.58).min(seg_h * 0.38);
+        let cr = corner_radius_mm.max(0.0).min(hx * 0.45).min(seg_h * 0.42);
         let [cx, cy, cz] = center;
         let (sa, ca) = angle_rad.sin_cos();
         let to_world = |lx: f32, ly: f32, lz: f32| -> [f32; 3] {
@@ -145,45 +149,80 @@ impl TriangleMesh {
         };
         let n_pos_y = n_world(0.0, 1.0, 0.0);
         let n_neg_y = n_world(0.0, -1.0, 0.0);
-        let ring_segs = 16_u32;
-        let tau = core::f32::consts::TAU;
+
+        let push_edge = |pts: &mut Vec<([f32; 2], bool)>, p0: [f32; 2], p1: [f32; 2], ext: bool, divs: usize| {
+            for i in 0..divs {
+                let t = (i as f32) / (divs as f32);
+                pts.push(([p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t], ext));
+            }
+        };
+        let push_arc = |pts: &mut Vec<([f32; 2], bool)>, acx: f32, acz: f32, rad: f32, a_start: f32, a_end: f32, segs: usize| {
+            for i in 0..segs {
+                let t = (i as f32) / (segs as f32);
+                let a = a_start + (a_end - a_start) * t;
+                let (s, c) = a.sin_cos();
+                pts.push(([acx + rad * c, acz + rad * s], true));
+            }
+        };
 
         for b in 0..count {
-            let z_center = -ear_h * 0.5 + ((b as f32) + 0.5) * seg_h;
-            let hz = seg_h * 0.5;
+            let z0 = -ear_h * 0.5 + (b as f32) * seg_h;
+            let z1 = z0 + seg_h;
+            let z_center = 0.5 * (z0 + z1);
+            let round_bot = b == 0 && cr > 0.2;
+            let round_top = b == count - 1 && cr > 0.2;
+            let r_bot = if round_bot { cr } else { 0.0 };
+            let r_top = if round_top { cr } else { 0.0 };
 
-            // Project each hole ray onto the rectangular cell perimeter [-hx..hx, -hz..hz]
-            for s in 0..ring_segs {
-                let a0 = (s as f32) * tau / (ring_segs as f32);
-                let a1 = ((s + 1) as f32) * tau / (ring_segs as f32);
+            // Exact closed CCW outer loop of the bolt cell (corners explicitly included -> zero holes!)
+            let mut outer: Vec<([f32; 2], bool)> = Vec::with_capacity(32);
+            // Bottom edge (left -> right)
+            push_edge(&mut outer, [-hx + r_bot, z0], [hx - r_bot, z0], b == 0, 5);
+            if round_bot {
+                push_arc(&mut outer, hx - r_bot, z0 + r_bot, r_bot, -core::f32::consts::FRAC_PI_2, 0.0, 4);
+            }
+            // Right exterior edge (bottom -> top)
+            push_edge(&mut outer, [hx, z0 + r_bot], [hx, z1 - r_top], true, 5);
+            if round_top {
+                push_arc(&mut outer, hx - r_top, z1 - r_top, r_top, 0.0, core::f32::consts::FRAC_PI_2, 4);
+            }
+            // Top edge (right -> left)
+            push_edge(&mut outer, [hx - r_top, z1], [-hx + r_top, z1], b == count - 1, 5);
+            if round_top {
+                push_arc(&mut outer, -hx + r_top, z1 - r_top, r_top, core::f32::consts::FRAC_PI_2, core::f32::consts::PI, 4);
+            }
+            // Left edge attaching to sleeve (top -> bottom)
+            push_edge(&mut outer, [-hx, z1 - r_top], [-hx, z0 + r_bot], true, 5);
+            if round_bot {
+                push_arc(&mut outer, -hx + r_bot, z0 + r_bot, r_bot, core::f32::consts::PI, core::f32::consts::PI * 1.5, 4);
+            }
+
+            let m_len = outer.len();
+            for s in 0..m_len {
+                let (p0, ext0) = outer[s];
+                let (p1, _ext1) = outer[(s + 1) % m_len];
+                let a0 = (p0[1] - z_center).atan2(p0[0]);
+                let a1 = (p1[1] - z_center).atan2(p1[0]);
                 let (s0, c0) = a0.sin_cos();
                 let (s1, c1) = a1.sin_cos();
-
-                let t0 = rect_ray_dist(c0, s0, hx, hz);
-                let t1 = rect_ray_dist(c1, s1, hx, hz);
 
                 let ix0 = r * c0;
                 let iz0 = z_center + r * s0;
                 let ix1 = r * c1;
                 let iz1 = z_center + r * s1;
 
-                let ox0 = t0 * c0;
-                let oz0 = z_center + t0 * s0;
-                let ox1 = t1 * c1;
-                let oz1 = z_center + t1 * s1;
-
-                // +Y face quad around hole
+                // +Y face quad from circular hole to exact cell perimeter
                 let a = self.push_vertex(to_world(ix0, hy, iz0), n_pos_y);
-                let b0 = self.push_vertex(to_world(ox0, hy, oz0), n_pos_y);
-                let c = self.push_vertex(to_world(ox1, hy, oz1), n_pos_y);
+                let b0 = self.push_vertex(to_world(p0[0], hy, p0[1]), n_pos_y);
+                let c = self.push_vertex(to_world(p1[0], hy, p1[1]), n_pos_y);
                 let d = self.push_vertex(to_world(ix1, hy, iz1), n_pos_y);
                 self.push_tri(a, b0, c);
                 self.push_tri(a, c, d);
 
-                // -Y face quad around hole
+                // -Y face quad from circular hole to exact cell perimeter
                 let e = self.push_vertex(to_world(ix0, -hy, iz0), n_neg_y);
-                let f = self.push_vertex(to_world(ox0, -hy, oz0), n_neg_y);
-                let g = self.push_vertex(to_world(ox1, -hy, oz1), n_neg_y);
+                let f = self.push_vertex(to_world(p0[0], -hy, p0[1]), n_neg_y);
+                let g = self.push_vertex(to_world(p1[0], -hy, p1[1]), n_neg_y);
                 let h = self.push_vertex(to_world(ix1, -hy, iz1), n_neg_y);
                 self.push_tri(e, g, f);
                 self.push_tri(e, h, g);
@@ -197,71 +236,72 @@ impl TriangleMesh {
                 let w01 = self.push_vertex(to_world(ix0, hy, iz0), bn0);
                 self.push_tri(w00, w10, w11);
                 self.push_tri(w00, w11, w01);
-            }
 
-            // Optional outer SW 10 anti-rotation hex nut collar on the -Y nut face (DfA one-handed assembly)
-            if hex_pocket_neg_y {
-                let r_af = 5.1_f32; // SW 10.2 mm across flats for DIN 985 M6 locknut (+0.2 mm print clearance)
-                let r_hex_in = r_af / (core::f32::consts::FRAC_PI_6.cos());
-                let r_hex_out = (r_hex_in + 2.8).min(hx - 0.5).min(hz - 0.5);
-                let y_face = -hy;
-                let y_tip = -hy - 5.2;
-                for side_i in 0..6_u32 {
-                    let a0 = (side_i as f32) * core::f32::consts::FRAC_PI_3;
-                    let a1 = ((side_i + 1) as f32) * core::f32::consts::FRAC_PI_3;
-                    let (s0, c0) = a0.sin_cos();
-                    let (s1, c1) = a1.sin_cos();
-                    let ix0 = r_hex_in * c0;
-                    let iz0 = z_center + r_hex_in * s0;
-                    let ix1 = r_hex_in * c1;
-                    let iz1 = z_center + r_hex_in * s1;
-                    let ox0 = r_hex_out * c0;
-                    let oz0 = z_center + r_hex_out * s0;
-                    let ox1 = r_hex_out * c1;
-                    let oz1 = z_center + r_hex_out * s1;
-                    // Front rim ring (-Y)
-                    let f0 = self.push_vertex(to_world(ix0, y_tip, iz0), n_neg_y);
-                    let f1 = self.push_vertex(to_world(ox0, y_tip, oz0), n_neg_y);
-                    let f2 = self.push_vertex(to_world(ox1, y_tip, oz1), n_neg_y);
-                    let f3 = self.push_vertex(to_world(ix1, y_tip, iz1), n_neg_y);
-                    self.push_tri(f0, f2, f1);
-                    self.push_tri(f0, f3, f2);
-                    // Outer wall
-                    let am = (a0 + a1) * 0.5;
-                    let (sm, cm) = am.sin_cos();
-                    let no = n_world(cm, 0.0, sm);
-                    let o0 = self.push_vertex(to_world(ox0, y_face, oz0), no);
-                    let o1 = self.push_vertex(to_world(ox1, y_face, oz1), no);
-                    let o2 = self.push_vertex(to_world(ox1, y_tip, oz1), no);
-                    let o3 = self.push_vertex(to_world(ox0, y_tip, oz0), no);
+                // Exterior perimeter wall (watertight rounded outer skin; zero internal seam faces!)
+                if ext0 {
+                    let ex = p1[0] - p0[0];
+                    let ez = p1[1] - p0[1];
+                    let elen = (ex * ex + ez * ez).sqrt().max(1e-5);
+                    let no = n_world(ez / elen, 0.0, -ex / elen);
+                    let o0 = self.push_vertex(to_world(p0[0], -hy, p0[1]), no);
+                    let o1 = self.push_vertex(to_world(p1[0], -hy, p1[1]), no);
+                    let o2 = self.push_vertex(to_world(p1[0], hy, p1[1]), no);
+                    let o3 = self.push_vertex(to_world(p0[0], hy, p0[1]), no);
                     self.push_tri(o0, o1, o2);
                     self.push_tri(o0, o2, o3);
-                    // Inner anti-rotation flat wall
-                    let ni = n_world(-cm, 0.0, -sm);
-                    let k0 = self.push_vertex(to_world(ix0, y_tip, iz0), ni);
-                    let k1 = self.push_vertex(to_world(ix1, y_tip, iz1), ni);
-                    let k2 = self.push_vertex(to_world(ix1, y_face, iz1), ni);
-                    let k3 = self.push_vertex(to_world(ix0, y_face, iz0), ni);
-                    self.push_tri(k0, k1, k2);
-                    self.push_tri(k0, k2, k3);
                 }
             }
-        }
 
-        // Outer box perimeter walls (front, back, top, bottom)
-        let walls: [([f32; 3], [[f32; 3]; 4]); 4] = [
-            (n_world(1.0, 0.0, 0.0), [to_world(hx, -hy, -ear_h * 0.5), to_world(hx, hy, -ear_h * 0.5), to_world(hx, hy, ear_h * 0.5), to_world(hx, -hy, ear_h * 0.5)]),
-            (n_world(-1.0, 0.0, 0.0), [to_world(-hx, hy, -ear_h * 0.5), to_world(-hx, -hy, -ear_h * 0.5), to_world(-hx, -hy, ear_h * 0.5), to_world(-hx, hy, ear_h * 0.5)]),
-            (n_world(0.0, 0.0, 1.0), [to_world(-hx, -hy, ear_h * 0.5), to_world(hx, -hy, ear_h * 0.5), to_world(hx, hy, ear_h * 0.5), to_world(-hx, hy, ear_h * 0.5)]),
-            (n_world(0.0, 0.0, -1.0), [to_world(-hx, hy, -ear_h * 0.5), to_world(hx, hy, -ear_h * 0.5), to_world(hx, -hy, -ear_h * 0.5), to_world(-hx, -hy, -ear_h * 0.5)]),
-        ];
-        for (n, v) in walls {
-            let i0 = self.push_vertex(v[0], n);
-            let i1 = self.push_vertex(v[1], n);
-            let i2 = self.push_vertex(v[2], n);
-            let i3 = self.push_vertex(v[3], n);
-            self.push_tri(i0, i1, i2);
-            self.push_tri(i0, i2, i3);
+            // Size-matched anti-rotation hex nut collar on the -Y nut face (DfA one-handed assembly)
+            if hex_pocket_neg_y {
+                let r_af = hex_af_mm * 0.5;
+                let r_hex_in = r_af / (core::f32::consts::FRAC_PI_6.cos());
+                let hz = seg_h * 0.5;
+                let r_hex_out = (r_hex_in + 2.4).min(hx - 0.8).min(hz - 0.8);
+                if r_hex_out > r_hex_in + 0.6 {
+                    let y_face = -hy;
+                    let y_tip = -hy - (hex_af_mm * 0.48).clamp(3.6, 6.2);
+                    for side_i in 0..6_u32 {
+                        let a0 = (side_i as f32) * core::f32::consts::FRAC_PI_3;
+                        let a1 = ((side_i + 1) as f32) * core::f32::consts::FRAC_PI_3;
+                        let (s0, c0) = a0.sin_cos();
+                        let (s1, c1) = a1.sin_cos();
+                        let ix0 = r_hex_in * c0;
+                        let iz0 = z_center + r_hex_in * s0;
+                        let ix1 = r_hex_in * c1;
+                        let iz1 = z_center + r_hex_in * s1;
+                        let ox0 = r_hex_out * c0;
+                        let oz0 = z_center + r_hex_out * s0;
+                        let ox1 = r_hex_out * c1;
+                        let oz1 = z_center + r_hex_out * s1;
+                        // Front rim ring (-Y)
+                        let f0 = self.push_vertex(to_world(ix0, y_tip, iz0), n_neg_y);
+                        let f1 = self.push_vertex(to_world(ox0, y_tip, oz0), n_neg_y);
+                        let f2 = self.push_vertex(to_world(ox1, y_tip, oz1), n_neg_y);
+                        let f3 = self.push_vertex(to_world(ix1, y_tip, iz1), n_neg_y);
+                        self.push_tri(f0, f2, f1);
+                        self.push_tri(f0, f3, f2);
+                        // Outer wall
+                        let am = (a0 + a1) * 0.5;
+                        let (sm, cm) = am.sin_cos();
+                        let no = n_world(cm, 0.0, sm);
+                        let o0 = self.push_vertex(to_world(ox0, y_face, oz0), no);
+                        let o1 = self.push_vertex(to_world(ox1, y_face, oz1), no);
+                        let o2 = self.push_vertex(to_world(ox1, y_tip, oz1), no);
+                        let o3 = self.push_vertex(to_world(ox0, y_tip, oz0), no);
+                        self.push_tri(o0, o1, o2);
+                        self.push_tri(o0, o2, o3);
+                        // Inner anti-rotation flat wall
+                        let ni = n_world(-cm, 0.0, -sm);
+                        let k0 = self.push_vertex(to_world(ix0, y_tip, iz0), ni);
+                        let k1 = self.push_vertex(to_world(ix1, y_tip, iz1), ni);
+                        let k2 = self.push_vertex(to_world(ix1, y_face, iz1), ni);
+                        let k3 = self.push_vertex(to_world(ix0, y_face, iz0), ni);
+                        self.push_tri(k0, k1, k2);
+                        self.push_tri(k0, k2, k3);
+                    }
+                }
+            }
         }
     }
 
@@ -430,12 +470,6 @@ impl TriangleMesh {
             self.positions[i + 2] as f64,
         ]
     }
-}
-
-fn rect_ray_dist(dx: f32, dz: f32, hx: f32, hz: f32) -> f32 {
-    let tx = if dx.abs() > 1e-6 { hx / dx.abs() } else { f32::INFINITY };
-    let tz = if dz.abs() > 1e-6 { hz / dz.abs() } else { f32::INFINITY };
-    tx.min(tz)
 }
 
 impl Default for TriangleMesh {
