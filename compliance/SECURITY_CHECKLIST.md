@@ -1,7 +1,7 @@
 # Pre-Release Security & CRA Checklist
 
 - [x] Replace `https://example.invalid/updates/latest.json` in `src-tauri/tauri.conf.json` with GitHub Releases endpoint.
-- [ ] Replace `DUMMY_ED25519_PUBLIC_KEY_REPLACE_BEFORE_RELEASE` in `src-tauri/tauri.conf.json` with real Ed25519 public key (generate private key offline, store only in GitHub Actions secret).
+- [x] Replace `DUMMY_ED25519_PUBLIC_KEY_REPLACE_BEFORE_RELEASE` in `src-tauri/tauri.conf.json` with real Ed25519 public key (private key stored only in GitHub Actions secret `TAURI_SIGNING_PRIVATE_KEY`).
 - [x] Replace `security@example.invalid` in `SECURITY.md` with GitHub Private Vulnerability Reporting URL (enable in repo settings before going public).
 - [ ] Generate and commit `Cargo.lock` and `web/package-lock.json`.
 - [x] Run `cargo test` and `cargo clippy -- -D warnings` (verified in CI run `50673181898`).

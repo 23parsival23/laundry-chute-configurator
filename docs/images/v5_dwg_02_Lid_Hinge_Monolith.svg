@@ -46,7 +46,7 @@
     <text x="262" y="68" font-size="11" fill="#64748b">DRUCKFLÄCHE (BETT Z = 0)</text>
     <text x="262" y="90" font-size="14" fill="#111827">Dichtseite oben (z = -0,5)</text>
     <text x="492" y="68" font-size="11" fill="#64748b">ALLGEMEINTOLERANZ</text>
-    <text x="492" y="90" font-size="14" fill="#111827">ISO 2768-mK (±0,2 / ±0,5°)</text>
+    <text x="492" y="90" font-size="14" fill="#111827">ISO 2768:2026-m · ISO 22081</text>
     <text x="12" y="118" font-size="11" fill="#64748b">INFILL / PERIMETER</text>
     <text x="12" y="139" font-size="13.5" fill="#111827">≥ 5 Perim., 100 % Zapfen/Auge</text>
     <text x="262" y="118" font-size="11" fill="#64748b">HINWEIS</text>

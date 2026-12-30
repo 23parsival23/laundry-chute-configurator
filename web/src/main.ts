@@ -1,4 +1,4 @@
-/** Full modular TypeScript entrypoint wired to Rust/WASM worker, exports, i18n, updater & WCAG AAA UI. */
+/** Full modular TypeScript entrypoint wired to Rust/WASM worker, SolidCraft-style updater & dual themes. */
 
 import './styles.css';
 import { DEFAULT_PARAMS, validateParams, type ChuteParams, type MechanicsSummary } from './types';
@@ -6,7 +6,19 @@ import { KG_PIPE_PRESETS } from './presets/kgPipes';
 import { MATERIAL_PRESETS, FLEX_MATERIAL_LABEL } from './presets/materials';
 import { WebGL2Viewport } from './renderer/webgl2Viewport';
 import { SUPPORTED_LOCALES, TRANSLATIONS, type SupportedLocale } from './i18n/translations';
-import { checkForUpdatesManually } from './updater';
+import {
+  DAILY_CHECK_MS,
+  MANUAL_COOLDOWN_MS,
+  RELEASES_PAGE_URL,
+  checkForUpdatesManually,
+  installAvailableUpdate,
+  loadUpdatePrefs,
+  remindLater,
+  saveAutoCheck,
+  shouldShowUpdatePill,
+  skipVersion,
+  type AvailableUpdate,
+} from './updater';
 import { buildFullBom, buildPurchasedBom, bomToCsv } from './export/bom';
 import { generateBomPdf, generateDrawingsPdf } from './export/pdfDrawings';
 import {
@@ -16,13 +28,19 @@ import {
 } from './features/engineering';
 import type { WorkerRequest, WorkerResponse } from './worker/geometryWorker';
 
-const APP_VERSION = '0.1.1';
+const APP_VERSION = '0.1.3';
+const KEY_THEME = 'lcc.ui.theme';
+type ThemeId = 'solidcraft' | 'navy';
+
 const state: ChuteParams = { ...DEFAULT_PARAMS };
 let locale: SupportedLocale = 'de';
+let theme: ThemeId = (localStorage.getItem(KEY_THEME) === 'navy' ? 'navy' : 'solidcraft');
 let bedSizeMm = 350;
 let filamentEurPerKg = 22;
 let lastMechanics: MechanicsSummary | null = null;
 let animHandle: number | null = null;
+let currentUpdate: AvailableUpdate | null = null;
+let lastManualCheckMs = 0;
 
 function downloadBlob(bytes: BlobPart, filename: string, mime: string): void {
   const blob = new Blob([bytes], { type: mime });
@@ -42,10 +60,10 @@ function downloadDataUrl(dataUrl: string, filename: string): void {
 }
 
 function init(): void {
+  document.documentElement.dataset.theme = theme;
   const isTauri = '__TAURI_INTERNALS__' in window;
   if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
     if (isTauri) {
-      // Desktop bundle already serves fresh assets locally; clear any stale SW cache from earlier installs.
       navigator.serviceWorker.getRegistrations().then((regs) => {
         for (const reg of regs) void reg.unregister();
       }).catch(() => {
@@ -68,6 +86,8 @@ function init(): void {
   const root = document.getElementById('app');
   if (!root) return;
 
+  const initialPrefs = loadUpdatePrefs();
+
   root.innerHTML = `
     <div class="app-shell">
       <header class="topbar">
@@ -76,6 +96,14 @@ function init(): void {
           <span id="tSubtitle"></span>
         </div>
         <div class="topbar-actions">
+          <button id="updatePill" type="button" class="update-pill hidden"></button>
+          <label class="field-row" for="themeSelect">
+            <span class="hint">Design</span>
+            <select id="themeSelect" style="width:auto">
+              <option value="solidcraft" ${theme === 'solidcraft' ? 'selected' : ''}>SolidCraft Slate</option>
+              <option value="navy" ${theme === 'navy' ? 'selected' : ''}>Dunkelblau (AAA)</option>
+            </select>
+          </label>
           <label class="field-row" for="langSelect">
             <span id="tLangLabel" class="hint"></span>
             <select id="langSelect" style="width:auto">
@@ -214,6 +242,22 @@ function init(): void {
             <input id="jsonInput" type="file" accept="application/json,.json" class="hidden" />
           </section>
 
+          <section class="card">
+            <div class="field-row">
+              <h2>Updates</h2>
+              <span class="info-dot" title="Dies ist Laundry Chute Configurator v${APP_VERSION}. Die Suche fragt ausschließlich GitHub nach dem neuesten signierten Release und sendet sonst keine Daten.">i</span>
+            </div>
+            <div class="field-row">
+              <span id="updateCardBadge" class="hint">Version v${APP_VERSION}</span>
+              <button id="btnCheckNowCard" type="button" class="btn btn-sm">Jetzt suchen</button>
+            </div>
+            <div id="lastCheckedLbl" class="hint">Zuletzt geprüft: ${initialPrefs.lastCheckedAt ?? 'noch nie'}</div>
+            <label class="field-row">
+              <span>Beim Start und einmal täglich prüfen</span>
+              <input id="chkAutoUpdate" type="checkbox" ${initialPrefs.autoCheck ? 'checked' : ''} />
+            </label>
+          </section>
+
           <div id="status" role="status" class="status-box">Initialisiere WASM-Worker…</div>
         </aside>
 
@@ -245,12 +289,45 @@ function init(): void {
           </div>
         </section>
       </div>
+    </div>
+
+    <div id="updateModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="updateModalTitle">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3 id="updateModalTitle">Update verfügbar</h3>
+          <button id="btnCloseModal" type="button" class="btn btn-sm">✕</button>
+        </div>
+        <div class="modal-body">
+          <div id="updateModalVersion" style="font-weight:700"></div>
+          <div class="hint" id="updateModalInstalled">Installiert ist v${APP_VERSION}.</div>
+          <div id="updateNotes" class="release-notes"></div>
+          <div id="updateProgressWrap" class="hidden">
+            <div class="progress-track"><div id="updateProgressFill" class="progress-fill"></div></div>
+            <div id="updateProgressText" class="hint" style="margin-top:4px">Download startet…</div>
+          </div>
+          <div id="updateModalError" class="status-box err hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <div class="field-row">
+            <a id="btnDownloadBrowser" class="btn" href="${RELEASES_PAGE_URL}" target="_blank" rel="noopener noreferrer">Im Webbrowser herunterladen</a>
+          </div>
+          <div class="modal-actions-right">
+            <button id="btnInstallUpdate" type="button" class="btn btn-primary">Installieren (schließt App)</button>
+            <button id="btnSkipVersion" type="button" class="btn">Diese Version überspringen</button>
+            <button id="btnRemindLater" type="button" class="btn">Später erinnern</button>
+          </div>
+        </div>
+      </div>
     </div>`;
 
   const canvas = document.getElementById('gl') as HTMLCanvasElement;
   const statusEl = document.getElementById('status') as HTMLDivElement;
   const updateStatusEl = document.getElementById('updateStatus') as HTMLSpanElement;
   const updateBannerEl = document.getElementById('updateBanner') as HTMLDivElement;
+  const updatePillEl = document.getElementById('updatePill') as HTMLButtonElement;
+  const updateCardBadgeEl = document.getElementById('updateCardBadge') as HTMLSpanElement;
+  const lastCheckedLblEl = document.getElementById('lastCheckedLbl') as HTMLDivElement;
+  const updateModalEl = document.getElementById('updateModal') as HTMLDivElement;
   const bedStatusEl = document.getElementById('bedStatus') as HTMLDivElement;
   const costStatusEl = document.getElementById('costStatus') as HTMLDivElement;
   const metricsPillEl = document.getElementById('metricsPill') as HTMLDivElement;
@@ -258,7 +335,64 @@ function init(): void {
   const openSlider = document.getElementById('openAng') as HTMLInputElement;
 
   const viewport = new WebGL2Viewport(canvas);
+  const applyTheme = (t: ThemeId): void => {
+    theme = t;
+    document.documentElement.dataset.theme = t;
+    localStorage.setItem(KEY_THEME, t);
+    if (t === 'solidcraft') {
+      viewport.setBackgroundColor(0.106, 0.122, 0.149); // #1b1f26
+    } else {
+      viewport.setBackgroundColor(0.043, 0.071, 0.125); // #0b1220
+    }
+  };
+  applyTheme(theme);
+
   const worker = new Worker(new URL('./worker/geometryWorker.ts', import.meta.url), { type: 'module' });
+
+  const openUpdateDialog = (upd: AvailableUpdate): void => {
+    (document.getElementById('updateModalVersion') as HTMLDivElement).textContent = `Version ${upd.version} ist verfügbar`;
+    (document.getElementById('updateNotes') as HTMLDivElement).textContent =
+      upd.body?.trim() || 'Signiertes Update von GitHub Releases (Ed25519-verifiziert).';
+    (document.getElementById('updateProgressWrap') as HTMLDivElement).classList.add('hidden');
+    (document.getElementById('updateModalError') as HTMLDivElement).classList.add('hidden');
+    (document.getElementById('btnInstallUpdate') as HTMLButtonElement).disabled = false;
+    updateModalEl.classList.remove('hidden');
+  };
+
+  const runUpdateCheck = async (manual: boolean): Promise<void> => {
+    if (manual) {
+      const now = Date.now();
+      if (now - lastManualCheckMs < MANUAL_COOLDOWN_MS) {
+        updateBannerEl.className = 'status-box';
+        updateStatusEl.textContent = 'Bitte kurz warten (30 s Pause zwischen manuellen Prüfungen).';
+        return;
+      }
+      lastManualCheckMs = now;
+      updateBannerEl.className = 'status-box';
+      updateStatusEl.textContent = 'Prüfe auf signierte Updates…';
+    }
+
+    const res = await checkForUpdatesManually(APP_VERSION);
+    const prefs = loadUpdatePrefs();
+    lastCheckedLblEl.textContent = `Zuletzt geprüft: ${prefs.lastCheckedAt ?? 'gerade eben'}`;
+
+    if (res.status === 'available' && res.update) {
+      currentUpdate = res.update;
+      updateCardBadgeEl.textContent = `✓ Update v${res.version} verfügbar`;
+      if (manual || shouldShowUpdatePill(res.update.version, prefs)) {
+        updatePillEl.textContent = `Update auf v${res.version}`;
+        updatePillEl.classList.remove('hidden');
+      }
+      if (manual) {
+        updateBannerEl.classList.add('hidden');
+        openUpdateDialog(res.update);
+      }
+    } else if (manual) {
+      updateCardBadgeEl.textContent = res.status === 'up-to-date' ? `✓ v${APP_VERSION} aktuell` : `Version v${APP_VERSION}`;
+      updateBannerEl.className = `status-box ${res.status === 'up-to-date' ? 'ok' : res.status === 'error' ? 'err' : ''}`;
+      updateStatusEl.textContent = res.message;
+    }
+  };
 
   const applyTranslations = (): void => {
     const t = TRANSLATIONS[locale];
@@ -340,7 +474,10 @@ function init(): void {
     }
   };
 
-  // Language & updater
+  // Theme, language & SolidCraft-style updater bindings
+  document.getElementById('themeSelect')?.addEventListener('change', (ev) => {
+    applyTheme((ev.target as HTMLSelectElement).value as ThemeId);
+  });
   document.getElementById('langSelect')?.addEventListener('change', (ev) => {
     locale = (ev.target as HTMLSelectElement).value as SupportedLocale;
     applyTranslations();
@@ -348,12 +485,57 @@ function init(): void {
   document.getElementById('btnCloseUpdateBanner')?.addEventListener('click', () => {
     updateBannerEl.classList.add('hidden');
   });
-  document.getElementById('btnUpdate')?.addEventListener('click', async () => {
-    updateBannerEl.className = 'status-box';
-    updateStatusEl.textContent = 'Prüfe auf signierte Updates…';
-    const res = await checkForUpdatesManually(APP_VERSION);
-    updateBannerEl.className = `status-box ${res.status === 'up-to-date' ? 'ok' : res.status === 'error' ? 'err' : ''}`;
-    updateStatusEl.textContent = res.message;
+  document.getElementById('btnUpdate')?.addEventListener('click', () => void runUpdateCheck(true));
+  document.getElementById('btnCheckNowCard')?.addEventListener('click', () => void runUpdateCheck(true));
+  document.getElementById('updatePill')?.addEventListener('click', () => {
+    if (currentUpdate) openUpdateDialog(currentUpdate);
+  });
+  document.getElementById('chkAutoUpdate')?.addEventListener('change', (ev) => {
+    saveAutoCheck((ev.target as HTMLInputElement).checked);
+  });
+  document.getElementById('btnCloseModal')?.addEventListener('click', () => {
+    updateModalEl.classList.add('hidden');
+  });
+  document.getElementById('btnSkipVersion')?.addEventListener('click', () => {
+    if (currentUpdate) skipVersion(currentUpdate.version);
+    updatePillEl.classList.add('hidden');
+    updateModalEl.classList.add('hidden');
+  });
+  document.getElementById('btnRemindLater')?.addEventListener('click', () => {
+    remindLater(3);
+    updatePillEl.classList.add('hidden');
+    updateModalEl.classList.add('hidden');
+  });
+  document.getElementById('btnInstallUpdate')?.addEventListener('click', async () => {
+    if (!currentUpdate) return;
+    const installBtn = document.getElementById('btnInstallUpdate') as HTMLButtonElement;
+    const progWrap = document.getElementById('updateProgressWrap') as HTMLDivElement;
+    const progFill = document.getElementById('updateProgressFill') as HTMLDivElement;
+    const progText = document.getElementById('updateProgressText') as HTMLDivElement;
+    const errBox = document.getElementById('updateModalError') as HTMLDivElement;
+
+    installBtn.disabled = true;
+    errBox.classList.add('hidden');
+    progWrap.classList.remove('hidden');
+    progFill.style.width = '5%';
+    progText.textContent = 'Lade signiertes Update herunter…';
+
+    try {
+      await installAvailableUpdate(currentUpdate, (p) => {
+        if (p.phase === 'finished') {
+          progFill.style.width = '100%';
+          progText.textContent = 'Verifiziert — Installation startet, App wird neu gestartet…';
+        } else if (p.totalBytes > 0) {
+          const pct = Math.min(99, Math.round((p.downloadedBytes / p.totalBytes) * 100));
+          progFill.style.width = `${pct}%`;
+          progText.textContent = `Download: ${pct} % (${(p.downloadedBytes / 1048576).toFixed(2)} / ${(p.totalBytes / 1048576).toFixed(2)} MB)`;
+        }
+      });
+    } catch (err) {
+      installBtn.disabled = false;
+      errBox.classList.remove('hidden');
+      errBox.textContent = `⚠ Installation fehlgeschlagen: ${err instanceof Error ? err.message : String(err)}`;
+    }
   });
 
   // Pipe & sleeve controls
@@ -566,6 +748,14 @@ function init(): void {
   applyTranslations();
   syncInputsFromState();
   rebuild();
+
+  // Automatic update check on startup + once daily when enabled (default ON)
+  if (isTauri && initialPrefs.autoCheck) {
+    setTimeout(() => void runUpdateCheck(false), 1500);
+    setInterval(() => {
+      if (loadUpdatePrefs().autoCheck) void runUpdateCheck(false);
+    }, DAILY_CHECK_MS);
+  }
 }
 
 init();
