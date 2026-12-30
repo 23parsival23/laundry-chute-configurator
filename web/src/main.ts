@@ -28,7 +28,7 @@ import {
 } from './features/engineering';
 import type { WorkerRequest, WorkerResponse } from './worker/geometryWorker';
 
-const APP_VERSION = '0.1.3';
+const APP_VERSION = '0.1.4';
 const KEY_THEME = 'lcc.ui.theme';
 type ThemeId = 'solidcraft' | 'navy';
 
