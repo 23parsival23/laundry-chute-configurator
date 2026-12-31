@@ -814,6 +814,7 @@ function init(): void {
     const instPeak = Math.max(
       res.lidBendingStressMpa * (0.14 + 0.86 * impactFactor),
       res.threadStressMpa * (0.14 + 0.86 * slamFactor),
+      res.clampBoltStressMpa * 0.35 * (0.75 + 0.25 * Math.max(impactFactor, slamFactor)),
     );
     const badge = document.getElementById('failureBadge');
     badge?.classList.toggle('hidden', !(twinEnabled && instPeak >= a));
