@@ -32,7 +32,6 @@ import {
   calculateShortestCounterweight,
   optimizeParamsForTargetLife,
   runDigitalTwinAnalysis,
-  stressToHeatmapRgb,
   type DigitalTwinInput,
 } from './features/digitalTwin';
 import {
@@ -368,6 +367,7 @@ function init(): void {
             </div>
             <div class="hud-group">
               <button id="btnDrop" type="button" class="btn btn-primary btn-sm"></button>
+              <button id="btnStressToggle" type="button" class="btn btn-sm" aria-pressed="false" title="Startet die Simulation mit lokalem Spannungsverlauf">Spannungsanalyse</button>
               <button id="btnPeakFreeze" type="button" class="btn btn-sm">Max. Spannung</button>
               <label class="field-row" style="gap:4px">
                 <span class="hint" id="slowMoLbl">1.0×</span>
@@ -787,34 +787,121 @@ function init(): void {
     rebuild();
   });
 
-  // Digital Twin controls + Slow Motion + Peak Stress Freeze + Settings Modal
+  // Digital Twin controls + Slow Motion + Peak Stress Freeze + Live Spatial Stress Shader
+  const stressBtn = document.getElementById('btnStressToggle') as HTMLButtonElement | null;
+  let lastImpactFactor = 0;
+  let lastSlamFactor = 0;
+
+  const pushStressFrame = (impactFactor: number, slamFactor: number, phaseLabel?: string): void => {
+    lastImpactFactor = impactFactor;
+    lastSlamFactor = slamFactor;
+    const res = runDigitalTwinAnalysis(state, twinInput);
+    const a = res.allowableMpa;
+    const rOut = state.pipeOdMm * 0.5 + 0.2 + state.sleeveWallMm;
+    const sHit = Math.min(state.sleeveHeightMm - 14, 20 + state.bulletLengthMm * 0.56);
+    const bumperZ = Math.max(46, Math.min(state.sleeveHeightMm - 18, sHit * Math.sin(((state.bumperContactAngleDeg - state.leverDropAngleDeg) * Math.PI) / 180)));
+    viewport.setStressField({
+      enabled: twinEnabled,
+      impactFactor,
+      slamFactor,
+      lidPeakRatio: res.lidBendingStressMpa / a,
+      threadPeakRatio: res.threadStressMpa / a,
+      clampPeakRatio: (res.clampBoltStressMpa * 0.35) / a,
+      sleeveOuterR: rOut,
+      clampAngleRad: (state.clampRotationDeg * Math.PI) / 180,
+      bumperZ,
+    });
+    const instPeak = Math.max(
+      res.lidBendingStressMpa * (0.14 + 0.86 * impactFactor),
+      res.threadStressMpa * (0.14 + 0.86 * slamFactor),
+    );
+    const badge = document.getElementById('failureBadge');
+    badge?.classList.toggle('hidden', !(twinEnabled && instPeak >= a));
+    const pill = document.getElementById('metricsPill');
+    if (pill && twinEnabled && phaseLabel) {
+      pill.textContent = `${phaseLabel} · max lokal ${instPeak.toFixed(1)} / ${a.toFixed(1)} MPa · ${res.criticalZone}`;
+    }
+  };
+
   const refreshTwin = (): void => {
     const res = runDigitalTwinAnalysis(state, twinInput);
     const box = document.getElementById('twinStatus');
-    const badge = document.getElementById('failureBadge');
     const legend = document.getElementById('twinLegend');
+    const twinChk = document.getElementById('twinOn') as HTMLInputElement | null;
+    if (twinChk) twinChk.checked = twinEnabled;
+    if (stressBtn) {
+      stressBtn.setAttribute('aria-pressed', String(twinEnabled));
+      stressBtn.classList.toggle('btn-primary', twinEnabled);
+    }
     if (box) {
       box.className = `status-box ${res.failed ? 'err' : res.safetyFactor < 1.5 ? 'warn' : 'ok'}`;
       box.innerHTML = `${res.failed ? '<strong>VERSAGEN!</strong> ' : ''}v=${res.impactVelocityMs} m/s · E=${res.kineticEnergyJ} J · F=${res.peakForceN} N<br>max σ=${res.maxStressMpa} / ${res.allowableMpa} MPa (SF=${res.safetyFactor}×) · ${res.criticalZone}<br>Lebensdauer: ~${res.estimatedCycles.toLocaleString('de-DE')} Hübe (~${res.estimatedYears} Jahre)`;
     }
-    badge?.classList.toggle('hidden', !(twinEnabled && res.failed));
     legend?.classList.toggle('hidden', !twinEnabled);
-    if (twinEnabled) {
-      const a = res.allowableMpa;
-      viewport.setStressOverrides([
-        stressToHeatmapRgb((res.clampBoltStressMpa * 0.35) / a),
-        stressToHeatmapRgb(res.lidBendingStressMpa / a),
-        null,
-        stressToHeatmapRgb(res.threadStressMpa / a),
-        null,
-        null,
-      ]);
-    } else {
-      viewport.setStressOverrides([]);
-    }
+    pushStressFrame(lastImpactFactor, lastSlamFactor);
   };
+
+  const startDropSimulation = (): void => {
+    if (animHandle !== null) cancelAnimationFrame(animHandle);
+    const start = performance.now();
+    const durationMs = 2600 / Math.max(0.05, slowMoFactor);
+    const step = (now: number): void => {
+      const t = (now - start) / durationMs;
+      if (t >= 1) {
+        openSlider.value = '0';
+        openLbl.textContent = '0°';
+        viewport.setOpenAngle(0);
+        pushStressFrame(0, 0, 'Ruhelage (1g Eigenlast)');
+        animHandle = null;
+        return;
+      }
+      const targetPeak = state.bumperEnabled ? 91.3 : 92.0;
+      let deg = 0;
+      let impact = 0;
+      let slam = 0;
+      let phase = 'Bewegung';
+      if (t < 0.28) {
+        const u = t / 0.28;
+        deg = targetPeak * Math.sin((u * Math.PI) / 2);
+        impact = Math.sin(u * Math.PI); // Peaks right at initial bag hit on lid
+        phase = 'Phase 1: Aufprall Deckel';
+      } else if (t < 0.62) {
+        const u = (t - 0.28) / 0.34;
+        deg = targetPeak;
+        slam = Math.sin(Math.min(1, u * 1.45) * Math.PI); // Sharp end-stop slam impulse
+        phase = 'Phase 2: Endanschlag-Stoß';
+      } else {
+        const u = (t - 0.62) / 0.38;
+        deg = targetPeak * (1 - u * u) * Math.cos(u * 0.4);
+        slam = Math.max(0, (1 - u) * 0.18);
+        phase = 'Phase 3: Rückstellung';
+      }
+      const clamped = Math.max(0, Math.min(92, deg));
+      openSlider.value = clamped.toFixed(1);
+      openLbl.textContent = `${clamped.toFixed(0)}°`;
+      viewport.setOpenAngle(clamped);
+      pushStressFrame(impact, slam, phase);
+      animHandle = requestAnimationFrame(step);
+    };
+    animHandle = requestAnimationFrame(step);
+  };
+
   viewport.setNavPreset(appSettings.navPreset);
   refreshTwin();
+
+  stressBtn?.addEventListener('click', () => {
+    twinEnabled = !twinEnabled;
+    if (twinEnabled) {
+      lastImpactFactor = 0.85;
+      lastSlamFactor = 0.2;
+      refreshTwin();
+      startDropSimulation();
+    } else {
+      lastImpactFactor = 0;
+      lastSlamFactor = 0;
+      refreshTwin();
+    }
+  });
 
   document.getElementById('twinOn')?.addEventListener('change', (ev) => {
     twinEnabled = (ev.target as HTMLInputElement).checked;
@@ -855,11 +942,11 @@ function init(): void {
     }
     const peakDeg = state.bumperEnabled ? 91.3 : 92.0;
     twinEnabled = true;
-    (document.getElementById('twinOn') as HTMLInputElement).checked = true;
     openSlider.value = String(peakDeg);
     openLbl.textContent = `${peakDeg.toFixed(1)}°`;
     viewport.setOpenAngle(peakDeg);
     refreshTwin();
+    pushStressFrame(0.35, 1.0, 'Peak-Spannung eingefroren (Endanschlag)');
   });
 
   // SolidCraft-style Settings Modal wiring
@@ -958,37 +1045,7 @@ function init(): void {
     viewport.setOpenAngle(deg);
   });
 
-  document.getElementById('btnDrop')?.addEventListener('click', () => {
-    if (animHandle !== null) cancelAnimationFrame(animHandle);
-    const start = performance.now();
-    const durationMs = 2400 / Math.max(0.05, slowMoFactor);
-    const step = (now: number): void => {
-      const t = (now - start) / durationMs;
-      if (t >= 1) {
-        openSlider.value = '0';
-        openLbl.textContent = '0°';
-        viewport.setOpenAngle(0);
-        animHandle = null;
-        return;
-      }
-      const targetPeak = state.bumperEnabled ? 91.3 : 92.0;
-      let deg = 0;
-      if (t < 0.28) {
-        deg = targetPeak * Math.sin(((t / 0.28) * Math.PI) / 2);
-      } else if (t < 0.62) {
-        deg = targetPeak;
-      } else {
-        const u = (t - 0.62) / 0.38;
-        deg = targetPeak * (1 - u * u) * Math.cos(u * 0.4);
-      }
-      const clamped = Math.max(0, Math.min(92, deg));
-      openSlider.value = clamped.toFixed(1);
-      openLbl.textContent = `${clamped.toFixed(0)}°`;
-      viewport.setOpenAngle(clamped);
-      animHandle = requestAnimationFrame(step);
-    };
-    animHandle = requestAnimationFrame(step);
-  });
+  document.getElementById('btnDrop')?.addEventListener('click', () => startDropSimulation());
 
   // Exports
   document.getElementById('btn3mf')?.addEventListener('click', () => worker.postMessage({ type: 'export_3mf', params: state } satisfies WorkerRequest));
