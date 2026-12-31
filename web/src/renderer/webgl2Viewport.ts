@@ -25,6 +25,11 @@ export interface StressFieldParams {
 export class WebGL2Viewport {
   private readonly gl: WebGL2RenderingContext;
   private readonly program: WebGLProgram;
+  private readonly lineProgram: WebGLProgram;
+  private readonly lineVao: WebGLVertexArrayObject | null;
+  private readonly linePosBuf: WebGLBuffer | null;
+  private readonly lineColBuf: WebGLBuffer | null;
+  private lineVertexCount = 0;
   private readonly parts: GpuPart[] = [];
   private readonly resizeObserver: ResizeObserver;
   private yaw = -0.72;
@@ -57,6 +62,20 @@ export class WebGL2Viewport {
     }
     this.gl = gl;
     this.program = createProgram(gl);
+    this.lineProgram = createLineProgram(gl);
+    this.lineVao = gl.createVertexArray();
+    this.linePosBuf = gl.createBuffer();
+    this.lineColBuf = gl.createBuffer();
+    if (this.lineVao && this.linePosBuf && this.lineColBuf) {
+      gl.bindVertexArray(this.lineVao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.linePosBuf);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.lineColBuf);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+      gl.bindVertexArray(null);
+    }
     gl.enable(gl.DEPTH_TEST);
     this.resizeObserver = new ResizeObserver(() => this.syncSizeAndRender());
     this.resizeObserver.observe(canvas);
@@ -165,6 +184,19 @@ export class WebGL2Viewport {
     this.render();
   }
 
+  public setOverlayLines(positions: Float32Array, colors: Float32Array): void {
+    const gl = this.gl;
+    if (!this.linePosBuf || !this.lineColBuf || positions.length === 0) {
+      this.lineVertexCount = 0;
+      return;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.linePosBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, positions, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.lineColBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, colors, gl.DYNAMIC_DRAW);
+    this.lineVertexCount = Math.floor(positions.length / 3);
+  }
+
   public render(): void {
     const gl = this.gl;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
@@ -227,6 +259,15 @@ export class WebGL2Viewport {
       if (uColor) gl.uniform4f(uColor, part.color[0], part.color[1], part.color[2], part.color[3]);
       gl.bindVertexArray(part.vao);
       gl.drawElements(gl.TRIANGLES, part.count, gl.UNSIGNED_INT, 0);
+    }
+
+    if (this.lineVertexCount > 0 && this.lineVao) {
+      gl.useProgram(this.lineProgram);
+      const uLineVp = gl.getUniformLocation(this.lineProgram, 'uVP');
+      if (uLineVp) gl.uniformMatrix4fv(uLineVp, false, vp);
+      gl.bindVertexArray(this.lineVao);
+      gl.drawArrays(gl.LINES, 0, this.lineVertexCount);
+      gl.bindVertexArray(null);
     }
   }
 
@@ -405,6 +446,36 @@ function createProgram(gl: WebGL2RenderingContext): WebGLProgram {
   for (const [type, src] of [[gl.VERTEX_SHADER, vsSrc], [gl.FRAGMENT_SHADER, fsSrc]] as const) {
     const sh = gl.createShader(type);
     if (!sh) throw new Error('Shader could not be created.');
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    gl.attachShader(prog, sh);
+  }
+  gl.linkProgram(prog);
+  return prog;
+}
+
+function createLineProgram(gl: WebGL2RenderingContext): WebGLProgram {
+  const vsSrc = `#version 300 es
+    layout(location=0) in vec3 aPos;
+    layout(location=1) in vec3 aColor;
+    uniform mat4 uVP;
+    out vec3 vColor;
+    void main() {
+      vColor = aColor;
+      gl_Position = uVP * vec4(aPos, 1.0);
+    }`;
+  const fsSrc = `#version 300 es
+    precision highp float;
+    in vec3 vColor;
+    out vec4 outColor;
+    void main() {
+      outColor = vec4(vColor, 1.0);
+    }`;
+  const prog = gl.createProgram();
+  if (!prog) throw new Error('Line shader program could not be created.');
+  for (const [type, src] of [[gl.VERTEX_SHADER, vsSrc], [gl.FRAGMENT_SHADER, fsSrc]] as const) {
+    const sh = gl.createShader(type);
+    if (!sh) throw new Error('Line shader could not be created.');
     gl.shaderSource(sh, src);
     gl.compileShader(sh);
     gl.attachShader(prog, sh);

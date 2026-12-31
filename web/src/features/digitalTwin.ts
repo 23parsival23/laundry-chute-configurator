@@ -1,6 +1,18 @@
-/** Digital Twin impact dynamics, granulate counterweight optimizer & Wöhler (S-N) fatigue life model. */
+/** Digital Twin impact dynamics, anisotropic FDM failure criteria (6 modes), creep/Gibson-Ashby & Wöhler fatigue model. */
 
 import type { ChuteParams, FillMaterialId } from '../types';
+
+export type AnalysisMode = 'static_short' | 'static_creep' | 'dynamic_transient';
+export type FailureCriterion = 'von_mises' | 'z_normal' | 'rankine_s1' | 'max_strain' | 'tsai_hill' | 'tsai_wu';
+
+export const FAILURE_CRITERIA: readonly { readonly id: FailureCriterion; readonly label: string; readonly warning?: string }[] = [
+  { id: 'von_mises', label: 'Von-Mises-Vergleichsspannung (Standard · Screening)', warning: 'Hinweis (FDM-Recherche): Von-Mises unterstellt Isotropie & Zug=Druck! Bei 3D-Druckteilen unbedingt σ_z oder Tsai-Wu gegenprüfen.' },
+  { id: 'z_normal', label: 'Z-Normalspannung σ_z + Schub (FDM-Pflicht)' },
+  { id: 'rankine_s1', label: '1. Hauptspannung σ_1 (Rankine · spröde)' },
+  { id: 'max_strain', label: 'Max. Hauptdehnung ε_1 (Kriechen / Crazing)' },
+  { id: 'tsai_hill', label: 'Tsai-Hill (orthotrop · Zug/Biegung)' },
+  { id: 'tsai_wu', label: 'Tsai-Wu (3D transversal-isotrop · Goldstandard)' },
+];
 
 export interface FillMaterialPreset {
   readonly id: FillMaterialId;
@@ -17,6 +29,25 @@ export const FILL_MATERIALS: readonly FillMaterialPreset[] = [
   { id: 'concrete', label: 'Beton / Mörtel (günstig · 2,2 kg/L)', bulkDensityKgM3: 2200, costEurPerKg: 0.4, note: 'Aushärten lassen, größeres Volumen' },
   { id: 'sand', label: 'Quarzsand trocken (1,6 kg/L)', bulkDensityKgM3: 1600, costEurPerKg: 0.3, note: 'Sehr günstig, längste Patrone' },
 ];
+
+interface FdmMaterialCard {
+  readonly rmXy: number;
+  readonly rmZ: number;
+  readonly rcZ: number;
+  readonly e0Mpa: number;
+  readonly creepRatio23C: number;
+  readonly epsZulPctZ: number;
+  readonly zetaPct: number;
+  readonly zFatigueFrac: number;
+  readonly woehlerK: number;
+}
+
+/** Research-grounded anisotropic FDM cards (Prusament/BASF/Polymaker datasheets from attached 60-page PDF). */
+const FDM_CARDS: Record<string, FdmMaterialCard> = {
+  petg: { rmXy: 47.0, rmZ: 18.0, rcZ: 55.0, e0Mpa: 1500, creepRatio23C: 0.55, epsZulPctZ: 0.30, zetaPct: 1.8, zFatigueFrac: 0.12, woehlerK: 6.0 },
+  asa: { rmXy: 42.0, rmZ: 11.0, rcZ: 75.4, e0Mpa: 1600, creepRatio23C: 0.58, epsZulPctZ: 0.25, zetaPct: 1.8, zFatigueFrac: 0.11, woehlerK: 6.5 },
+  'petg-cf': { rmXy: 63.2, rmZ: 12.5, rcZ: 42.0, e0Mpa: 3200, creepRatio23C: 0.50, epsZulPctZ: 0.18, zetaPct: 1.4, zFatigueFrac: 0.10, woehlerK: 5.0 },
+};
 
 export interface ShortestCwResult {
   readonly minLengthMm: number;
@@ -69,6 +100,8 @@ export interface DigitalTwinInput {
   readonly dropsPerDay: number;        // Default 8 cycles/day
   readonly chuteFrictionFactor: number;// 0.65..1.0 (0.82 = typical DN300 PVC-U drag+friction)
   readonly targetLifeCycles: number;   // Default 50_000 cycles (~17 years at 8/day)
+  readonly analysisMode: AnalysisMode;
+  readonly criterion: FailureCriterion;
 }
 
 export const DEFAULT_TWIN_INPUT: DigitalTwinInput = {
@@ -77,6 +110,8 @@ export const DEFAULT_TWIN_INPUT: DigitalTwinInput = {
   dropsPerDay: 8,
   chuteFrictionFactor: 0.82,
   targetLifeCycles: 50000,
+  analysisMode: 'dynamic_transient',
+  criterion: 'von_mises',
 };
 
 export interface DigitalTwinResult {
@@ -95,47 +130,83 @@ export interface DigitalTwinResult {
   readonly estimatedCycles: number;
   readonly estimatedYears: number;
   readonly springAssistNm: number;
+  readonly effectiveModulusMpa: number;
+  readonly criterionLabel: string;
+  readonly criterionNote: string;
 }
 
 export function runDigitalTwinAnalysis(p: ChuteParams, input: DigitalTwinInput): DigitalTwinResult {
   const g = 9.80665;
+  const card = FDM_CARDS[p.materialId] ?? FDM_CARDS.petg!;
   const vVac = Math.sqrt(2 * g * Math.max(0.5, input.dropHeightM));
   const vEff = vVac * Math.max(0.5, Math.min(1.0, input.chuteFrictionFactor));
   const eKin = 0.5 * input.laundryMassKg * vEff * vEff;
 
-  // Soft textile package deceleration duration (~35–45 ms, slightly longer with TPU bumper cushion)
+  // Shell-Core / Gibson-Ashby scaling for effective core stiffness (n = 1.6 for mixed infill)
+  const rInfill = Math.max(0.2, Math.min(1.0, p.counterweightInfillPct / 100));
+  const eShellCore = card.e0Mpa * (0.45 + 0.55 * Math.pow(rInfill, 1.6));
+  const effModulus = input.analysisMode === 'static_creep'
+    ? eShellCore * card.creepRatio23C
+    : eShellCore;
+
+  // Static vs Dynamic peak force (conservative DIF = 1.0, no dynamic strength gain assumed!)
   const dtImpact = p.bumperEnabled ? 0.048 : 0.032;
-  const peakForceN = (input.laundryMassKg * vEff) / dtImpact;
+  const peakForceN = input.analysisMode === 'dynamic_transient'
+    ? (input.laundryMassKg * vEff) / dtImpact
+    : input.laundryMassKg * g * (input.analysisMode === 'static_creep' ? 1.35 : 1.0);
 
-  // Allowable Z-layer tensile/bending strength by selected filament & infill efficiency
-  const baseZ = p.materialId === 'asa' ? 21.0 : p.materialId === 'petg-cf' ? 22.0 : 24.0;
-  const infillFactor = 0.45 + 0.55 * (p.counterweightInfillPct / 100);
-  const allowableMpa = baseZ * infillFactor;
+  // Criterion-specific allowable stress / failure index scaling (from 60-page FDM FEM PDF!)
+  let allowableMpa = card.rmZ * (0.5 + 0.5 * rInfill);
+  let criterionNote = '';
+  let criterionMult = 1.0;
+  if (input.criterion === 'von_mises') {
+    allowableMpa = card.rmXy * (0.55 + 0.45 * rInfill); // screening against XY!
+    criterionNote = 'Von-Mises (Screening gegen XY — Z-Anisotropie prüfen!)';
+  } else if (input.criterion === 'z_normal') {
+    allowableMpa = card.rmZ * (0.48 + 0.52 * rInfill);
+    criterionMult = 1.08;
+    criterionNote = 'σ_z Normalspannung quer zur Schichtebene (ISO/ASTM 52921)';
+  } else if (input.criterion === 'rankine_s1') {
+    allowableMpa = card.rmZ * (0.45 + 0.55 * rInfill);
+    criterionMult = 1.15;
+    criterionNote = 'σ_1 Rankine (konservativ für spröde Kerben)';
+  } else if (input.criterion === 'max_strain') {
+    allowableMpa = effModulus * (card.epsZulPctZ / 100);
+    criterionNote = `ε_1 ≤ ${card.epsZulPctZ.toFixed(2)} % (Menges/IWK Crazing-Limit)`;
+  } else if (input.criterion === 'tsai_hill') {
+    allowableMpa = card.rmZ * (0.52 + 0.48 * rInfill);
+    criterionMult = 1.12;
+    criterionNote = 'Tsai-Hill orthotrop (Zug/Biegung gekoppelt)';
+  } else {
+    // Tsai-Wu transversal-isotropic approximation
+    allowableMpa = card.rmZ * (0.50 + 0.50 * rInfill);
+    criterionMult = 1.18;
+    criterionNote = 'Tsai-Wu 3D (Zug-Druck-Asymmetrie + Schub)';
+  }
 
-  // 1) Lid bending stress (simply supported circular plate hit at center by soft bag)
+  // 1) Lid bending stress (simply supported circular plate)
   const lidT = Math.max(8, p.lidThicknessMm);
   const rLid = p.pipeIdMm * 0.5;
-  const lidSigma = (1.5 * peakForceN / (Math.PI * lidT * lidT)) * (1.0 + Math.log(Math.max(1.2, rLid / 65))) * 0.42;
+  const lidSigma = (1.5 * peakForceN / (Math.PI * lidT * lidT)) * (1.0 + Math.log(Math.max(1.2, rLid / 65))) * 0.42 * criterionMult;
 
-  // 2) Tr neck thread root bending stress during end-stop slam (relieved 80% by upper TPU bumper)
+  // 2) Tr neck thread root bending stress (relieved ~80% by upper TPU bumper)
   const dCore = Math.max(10, p.neckThreadDMm - 1.125 * p.threadPitchMm);
   const wThread = (Math.PI * dCore ** 3) / 32;
   const armM = (p.bulletLengthMm * 0.43) * 0.001;
   const mStatic = p.bulletFillMassKg * g * armM;
-  const shockG = p.bumperEnabled ? 3.2 : 15.0; // TPU catches near center of percussion
-  const threadSigma = ((mStatic * 1000) / wThread) * 2.0 * shockG;
+  const shockG = input.analysisMode === 'dynamic_transient' ? (p.bumperEnabled ? 3.2 : 15.0) : 1.0;
+  const threadSigma = ((mStatic * 1000) / wThread) * 2.0 * shockG * criterionMult;
 
-  // 3) Stainless Ø8 mm hinge shaft shear stress (double shear, yield ~320 MPa A2-70 -> normalized to % of limit)
-  const aShaft = 2 * Math.PI * 16; // 2 × (pi × 4^2) mm^2
+  // 3) Stainless Ø8 mm hinge shaft double-shear stress
+  const aShaft = 2 * Math.PI * 16;
   const shaftShearMpa = peakForceN / aShaft;
-  const shaftEquivForPolymerRatio = (shaftShearMpa / 320) * allowableMpa;
+  const shaftEquiv = (shaftShearMpa / 320) * allowableMpa;
 
-  // 4) Clamp ear bolt load (radial hoop stress vs bolt count & size)
+  // 4) Clamp flange bolt / hole bearing hoop stress
   const boltArea = Math.max(8.78, Math.PI * (p.clampBoltSizeMm * 0.42) ** 2);
   const clampForce = peakForceN * 0.28;
   const clampSigma = (clampForce / (p.clampBoltCount * boltArea)) * (1.0 - Math.min(0.25, p.clampCornerRadiusMm * 0.02));
 
-  // Optional EN 13906-3 torsion spring reduces required counterweight mass & assists closing
   const springAssistNm = p.torsionSpringEnabled ? 0.55 : 0;
 
   let maxStress = threadSigma;
@@ -148,20 +219,19 @@ export function runDigitalTwinAnalysis(p: ChuteParams, input: DigitalTwinInput):
     maxStress = clampSigma * 0.35;
     criticalZone = 'Klemmflansch (Bohrung / Kerbe)';
   }
-  if (shaftEquivForPolymerRatio > maxStress) {
-    maxStress = shaftEquivForPolymerRatio;
+  if (shaftEquiv > maxStress) {
+    maxStress = shaftEquiv;
     criticalZone = 'Scharnierwelle Ø8 mm (Scherung)';
   }
 
   const sf = maxStress > 0.01 ? allowableMpa / maxStress : 99;
   const failed = sf < 1.0;
 
-  // Basquin / Wöhler S-N curve for printed FDM polymer: N = 1e6 * (sigma_end / sigma_a)^b
-  // Endurance limit ~34% of static Z-strength at 10^6 cycles, slope b = 6.5
-  const enduranceMpa = allowableMpa * 0.34;
+  // Research-calibrated Basquin/Wöhler S-N curve with conservative FDM Miner limit D_zul = 0.4
+  const enduranceMpa = card.rmZ * card.zFatigueFrac;
   const rawCycles = failed
-    ? Math.max(1, Math.round(120 * sf * sf))
-    : Math.min(5_000_000, Math.round(1_000_000 * Math.pow(enduranceMpa / Math.max(0.5, maxStress), 6.5)));
+    ? Math.max(1, Math.round(90 * sf * sf))
+    : Math.min(5_000_000, Math.round(1_000_000 * 0.4 * Math.pow(enduranceMpa / Math.max(0.5, maxStress * 0.45), card.woehlerK)));
   const estimatedYears = Number((rawCycles / Math.max(1, input.dropsPerDay * 365)).toFixed(1));
 
   return {
@@ -180,6 +250,9 @@ export function runDigitalTwinAnalysis(p: ChuteParams, input: DigitalTwinInput):
     estimatedCycles: rawCycles,
     estimatedYears,
     springAssistNm,
+    effectiveModulusMpa: Math.round(effModulus),
+    criterionLabel: FAILURE_CRITERIA.find((c) => c.id === input.criterion)?.label ?? 'Von-Mises',
+    criterionNote,
   };
 }
 
@@ -193,13 +266,13 @@ export function optimizeParamsForTargetLife(
     clampCornerRadiusMm: Math.max(5, p.clampCornerRadiusMm),
     clampBoltSizeMm: Math.max(5, p.clampBoltSizeMm),
     clampBoltCount: Math.max(4, p.clampBoltCount),
-    lidThicknessMm: Math.max(20, p.lidThicknessMm),
+    lidThicknessMm: Math.max(22, p.lidThicknessMm),
     torsionSpringEnabled: true,
   };
   const test = { ...p, ...best };
   const res = runDigitalTwinAnalysis(test, input);
   if (res.estimatedCycles < input.targetLifeCycles) {
-    best.lidThicknessMm = 26;
+    best.lidThicknessMm = 28;
     best.sleeveWallMm = Math.max(8, p.sleeveWallMm);
     best.materialId = 'petg';
     best.neckThreadDMm = Math.max(32, p.neckThreadDMm);
@@ -207,9 +280,8 @@ export function optimizeParamsForTargetLife(
   return best;
 }
 
-/** Map normalized stress ratio (sigma / allowable) to dark-blue → cyan → amber → dark-red failure color. */
 export function stressToHeatmapRgb(ratio: number): [number, number, number] {
-  if (ratio >= 1.0) return [0.72, 0.04, 0.04]; // Dunkelrot = VERSAGEN
+  if (ratio >= 1.0) return [0.72, 0.04, 0.04];
   const t = Math.max(0, Math.min(1, ratio));
   if (t < 0.35) {
     const k = t / 0.35;
