@@ -116,8 +116,8 @@ jobs:
           projectPath: src-tauri
           args: --target ${{ matrix.target }}
           includeUpdaterJson: true
-          tagName: v0.2.0
-          releaseName: "Laundry Chute Configurator v0.2.0"
+          tagName: v0.2.1
+          releaseName: "Laundry Chute Configurator v0.2.1"
           releaseDraft: false
           prerelease: false
       - name: Generate SHA256SUMS.txt
