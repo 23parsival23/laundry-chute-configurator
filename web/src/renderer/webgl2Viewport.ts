@@ -10,9 +10,26 @@ interface GpuPart {
   readonly color: readonly [number, number, number, number];
 }
 
+export interface StressFieldParams {
+  readonly enabled: boolean;
+  readonly impactFactor: number;   // 0..1 instantaneous lid impact load (peaks at drop start 0..35°)
+  readonly slamFactor: number;     // 0..1 instantaneous end-stop slam load (peaks at 85..92°)
+  readonly lidPeakRatio: number;   // peak lid bending sigma / allowable
+  readonly threadPeakRatio: number;// peak Tr neck bending sigma / allowable
+  readonly clampPeakRatio: number; // peak clamp bolt/hole hoop sigma / allowable
+  readonly sleeveOuterR: number;   // sleeve outer radius (mm)
+  readonly clampAngleRad: number;  // clamp flange angle around Z (rad)
+  readonly bumperZ: number;        // strike height Z on sleeve (mm)
+}
+
 export class WebGL2Viewport {
   private readonly gl: WebGL2RenderingContext;
   private readonly program: WebGLProgram;
+  private readonly lineProgram: WebGLProgram;
+  private readonly lineVao: WebGLVertexArrayObject | null;
+  private readonly linePosBuf: WebGLBuffer | null;
+  private readonly lineColBuf: WebGLBuffer | null;
+  private lineVertexCount = 0;
   private readonly parts: GpuPart[] = [];
   private readonly resizeObserver: ResizeObserver;
   private yaw = -0.72;
@@ -26,7 +43,17 @@ export class WebGL2Viewport {
   private pivotZ = 0;
   private bgColor: [number, number, number] = [0.106, 0.122, 0.149]; // #1b1f26 SolidCraft Slate
   private navPresetId: NavPresetId = 'solidworks';
-  private stressOverrides: (readonly [number, number, number] | null)[] = [];
+  private stressField: StressFieldParams = {
+    enabled: false,
+    impactFactor: 0,
+    slamFactor: 0,
+    lidPeakRatio: 0,
+    threadPeakRatio: 0,
+    clampPeakRatio: 0,
+    sleeveOuterR: 163.7,
+    clampAngleRad: Math.PI * 0.5,
+    bumperZ: 120,
+  };
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, preserveDrawingBuffer: true });
@@ -35,6 +62,20 @@ export class WebGL2Viewport {
     }
     this.gl = gl;
     this.program = createProgram(gl);
+    this.lineProgram = createLineProgram(gl);
+    this.lineVao = gl.createVertexArray();
+    this.linePosBuf = gl.createBuffer();
+    this.lineColBuf = gl.createBuffer();
+    if (this.lineVao && this.linePosBuf && this.lineColBuf) {
+      gl.bindVertexArray(this.lineVao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.linePosBuf);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.lineColBuf);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+      gl.bindVertexArray(null);
+    }
     gl.enable(gl.DEPTH_TEST);
     this.resizeObserver = new ResizeObserver(() => this.syncSizeAndRender());
     this.resizeObserver.observe(canvas);
@@ -138,9 +179,22 @@ export class WebGL2Viewport {
     this.navPresetId = id;
   }
 
-  public setStressOverrides(colors: (readonly [number, number, number] | null)[]): void {
-    this.stressOverrides = colors;
+  public setStressField(params: StressFieldParams): void {
+    this.stressField = params;
     this.render();
+  }
+
+  public setOverlayLines(positions: Float32Array, colors: Float32Array): void {
+    const gl = this.gl;
+    if (!this.linePosBuf || !this.lineColBuf || positions.length === 0) {
+      this.lineVertexCount = 0;
+      return;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.linePosBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, positions, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.lineColBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, colors, gl.DYNAMIC_DRAW);
+    this.lineVertexCount = Math.floor(positions.length / 3);
   }
 
   public render(): void {
@@ -165,10 +219,31 @@ export class WebGL2Viewport {
     const uColor = gl.getUniformLocation(this.program, 'uColor');
     const uClipEnabled = gl.getUniformLocation(this.program, 'uClipEnabled');
     const uClipY = gl.getUniformLocation(this.program, 'uClipY');
+    const uStressOn = gl.getUniformLocation(this.program, 'uStressOn');
+    const uPartId = gl.getUniformLocation(this.program, 'uPartId');
+    const uPivotX = gl.getUniformLocation(this.program, 'uPivotX');
+    const uSleeveR = gl.getUniformLocation(this.program, 'uSleeveR');
+    const uClampAng = gl.getUniformLocation(this.program, 'uClampAng');
+    const uBumperZ = gl.getUniformLocation(this.program, 'uBumperZ');
+    const uImpact = gl.getUniformLocation(this.program, 'uImpact');
+    const uSlam = gl.getUniformLocation(this.program, 'uSlam');
+    const uLidPeak = gl.getUniformLocation(this.program, 'uLidPeak');
+    const uThreadPeak = gl.getUniformLocation(this.program, 'uThreadPeak');
+    const uClampPeak = gl.getUniformLocation(this.program, 'uClampPeak');
 
     if (uVp) gl.uniformMatrix4fv(uVp, false, vp);
     if (uClipEnabled) gl.uniform1i(uClipEnabled, this.clipEnabled ? 1 : 0);
     if (uClipY) gl.uniform1f(uClipY, this.clipY);
+    if (uStressOn) gl.uniform1i(uStressOn, this.stressField.enabled ? 1 : 0);
+    if (uPivotX) gl.uniform1f(uPivotX, this.pivotX);
+    if (uSleeveR) gl.uniform1f(uSleeveR, this.stressField.sleeveOuterR);
+    if (uClampAng) gl.uniform1f(uClampAng, this.stressField.clampAngleRad);
+    if (uBumperZ) gl.uniform1f(uBumperZ, this.stressField.bumperZ);
+    if (uImpact) gl.uniform1f(uImpact, this.stressField.impactFactor);
+    if (uSlam) gl.uniform1f(uSlam, this.stressField.slamFactor);
+    if (uLidPeak) gl.uniform1f(uLidPeak, this.stressField.lidPeakRatio);
+    if (uThreadPeak) gl.uniform1f(uThreadPeak, this.stressField.threadPeakRatio);
+    if (uClampPeak) gl.uniform1f(uClampPeak, this.stressField.clampPeakRatio);
 
     const identity = identityMat4();
     // Negative angle around world +Y swings the lid (-X) DOWN away from the sleeve
@@ -180,16 +255,19 @@ export class WebGL2Viewport {
       // Parts 1..4 (lid monolith, bullet body, bullet lid, seal ring) swing around hinge axis.
       const moves = part.index >= 1 && part.index <= 4;
       if (uModel) gl.uniformMatrix4fv(uModel, false, moves ? flapModel : identity);
-      const override = this.stressOverrides[part.index] ?? null;
-      if (uColor) {
-        if (override) {
-          gl.uniform4f(uColor, override[0], override[1], override[2], part.color[3]);
-        } else {
-          gl.uniform4f(uColor, part.color[0], part.color[1], part.color[2], part.color[3]);
-        }
-      }
+      if (uPartId) gl.uniform1i(uPartId, part.index);
+      if (uColor) gl.uniform4f(uColor, part.color[0], part.color[1], part.color[2], part.color[3]);
       gl.bindVertexArray(part.vao);
       gl.drawElements(gl.TRIANGLES, part.count, gl.UNSIGNED_INT, 0);
+    }
+
+    if (this.lineVertexCount > 0 && this.lineVao) {
+      gl.useProgram(this.lineProgram);
+      const uLineVp = gl.getUniformLocation(this.lineProgram, 'uVP');
+      if (uLineVp) gl.uniformMatrix4fv(uLineVp, false, vp);
+      gl.bindVertexArray(this.lineVao);
+      gl.drawArrays(gl.LINES, 0, this.lineVertexCount);
+      gl.bindVertexArray(null);
     }
   }
 
@@ -261,7 +339,9 @@ function createProgram(gl: WebGL2RenderingContext): WebGLProgram {
     uniform mat4 uModel;
     out vec3 vNormal;
     out vec3 vWorldPos;
+    out vec3 vLocalPos;
     void main() {
+      vLocalPos = aPos;
       vec4 wp = uModel * vec4(aPos, 1.0);
       vWorldPos = wp.xyz;
       vNormal = mat3(uModel) * aNormal;
@@ -271,10 +351,81 @@ function createProgram(gl: WebGL2RenderingContext): WebGLProgram {
     precision highp float;
     in vec3 vNormal;
     in vec3 vWorldPos;
+    in vec3 vLocalPos;
     uniform vec4 uColor;
     uniform int uClipEnabled;
     uniform float uClipY;
+    uniform int uStressOn;
+    uniform int uPartId;
+    uniform float uPivotX;
+    uniform float uSleeveR;
+    uniform float uClampAng;
+    uniform float uBumperZ;
+    uniform float uImpact;
+    uniform float uSlam;
+    uniform float uLidPeak;
+    uniform float uThreadPeak;
+    uniform float uClampPeak;
     out vec4 outColor;
+
+    vec3 stressColor(float r) {
+      if (r >= 1.0) return vec3(0.72, 0.04, 0.04); // Dunkelrot = VERSAGEN
+      float t = clamp(r, 0.0, 1.0);
+      if (t < 0.35) {
+        float k = t / 0.35;
+        return mix(vec3(0.08, 0.30, 0.85), vec3(0.12, 0.78, 0.77), k);
+      }
+      if (t < 0.70) {
+        float k = (t - 0.35) / 0.35;
+        return mix(vec3(0.12, 0.78, 0.77), vec3(0.95, 0.70, 0.12), k);
+      }
+      float k = (t - 0.70) / 0.30;
+      return mix(vec3(0.95, 0.70, 0.12), vec3(0.87, 0.18, 0.07), k);
+    }
+
+    float evalLocalStress() {
+      vec3 p = vLocalPos;
+      if (uPartId == 0) {
+        // Clamp_Sleeve: hinge clevis fairing root (+X, z near 0..55), clamp bolt zone, bumper cradle
+        float dHinge = length(vec3(p.x - uPivotX, p.y * 0.85, p.z));
+        float hingeRoot = exp(-pow(dHinge / 42.0, 2.0)) * (0.28 + 0.72 * uSlam) * max(uThreadPeak * 0.72, 0.25);
+        float cX = uSleeveR * cos(uClampAng);
+        float cY = uSleeveR * sin(uClampAng);
+        float dClamp = length(p.xy - vec2(cX, cY));
+        float clampHot = exp(-pow(dClamp / 36.0, 2.0)) * uClampPeak * (0.75 + 0.25 * max(uImpact, uSlam));
+        float dBump = length(vec3(p.x - (uSleeveR + 12.0), p.y, p.z - uBumperZ));
+        float bumpHot = exp(-pow(dBump / 28.0, 2.0)) * uSlam * 0.78;
+        float base = 0.04;
+        return max(max(base, hingeRoot), max(clampHot, bumpHot));
+      }
+      if (uPartId == 1) {
+        // Lid_Hinge_Monolith: central impact zone + hinge spine/eye root fillet
+        float rCenter = length(p.xy);
+        float centerBend = exp(-pow(rCenter / (uSleeveR * 0.56), 2.0)) * (0.14 + 0.86 * uImpact) * uLidPeak;
+        float dSpine = length(vec3(p.x - uPivotX, p.y * 0.75, p.z));
+        float spineHot = exp(-pow(dSpine / 52.0, 2.0)) * (0.22 + 0.78 * max(uImpact, uSlam)) * max(uLidPeak * 0.92, uThreadPeak * 0.80);
+        return max(0.06, max(centerBend, spineHot));
+      }
+      if (uPartId == 2) {
+        // Seal_Ring_TPU: localized contact compression when lid is closed / struck
+        return 0.08 + 0.55 * uImpact;
+      }
+      if (uPartId == 3) {
+        // CW_Bullet_Body: sharp Tr-thread neck notch hotspot decaying cleanly along barrel
+        float dPivot = length(vec3(p.x - uPivotX, p.y, p.z));
+        float neckDecay = exp(-pow(max(0.0, dPivot - 16.0) / 46.0, 1.35));
+        float dyn = 0.14 + 0.86 * uSlam;
+        return max(0.05, neckDecay * dyn * uThreadPeak);
+      }
+      if (uPartId == 4) {
+        // CW_Bullet_Lid: low inertial stress at free rear end
+        return 0.04 + 0.12 * uSlam;
+      }
+      // Stop_Bumper_TPU: localized compression at contact face during end-stop slam
+      float strikeFace = smoothstep(uSleeveR + 12.0, uSleeveR + 28.0, p.x);
+      return 0.05 + 0.88 * uSlam * strikeFace;
+    }
+
     void main() {
       if (uClipEnabled == 1 && vWorldPos.y < uClipY) {
         discard;
@@ -287,13 +438,44 @@ function createProgram(gl: WebGL2RenderingContext): WebGLProgram {
       float fill = max(dot(n, normalize(vec3(-0.62, 0.42, 0.25))), 0.0) * 0.38;
       float rim = max(dot(n, normalize(vec3(0.1, 0.85, 0.5))), 0.0) * 0.22;
       float lit = 0.26 + key * 0.66 + fill + rim;
-      outColor = vec4(uColor.rgb * lit, uColor.a);
+      vec3 baseRgb = uStressOn == 1 ? stressColor(evalLocalStress()) : uColor.rgb;
+      outColor = vec4(baseRgb * lit, uColor.a);
     }`;
   const prog = gl.createProgram();
   if (!prog) throw new Error('Shader program could not be created.');
   for (const [type, src] of [[gl.VERTEX_SHADER, vsSrc], [gl.FRAGMENT_SHADER, fsSrc]] as const) {
     const sh = gl.createShader(type);
     if (!sh) throw new Error('Shader could not be created.');
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    gl.attachShader(prog, sh);
+  }
+  gl.linkProgram(prog);
+  return prog;
+}
+
+function createLineProgram(gl: WebGL2RenderingContext): WebGLProgram {
+  const vsSrc = `#version 300 es
+    layout(location=0) in vec3 aPos;
+    layout(location=1) in vec3 aColor;
+    uniform mat4 uVP;
+    out vec3 vColor;
+    void main() {
+      vColor = aColor;
+      gl_Position = uVP * vec4(aPos, 1.0);
+    }`;
+  const fsSrc = `#version 300 es
+    precision highp float;
+    in vec3 vColor;
+    out vec4 outColor;
+    void main() {
+      outColor = vec4(vColor, 1.0);
+    }`;
+  const prog = gl.createProgram();
+  if (!prog) throw new Error('Line shader program could not be created.');
+  for (const [type, src] of [[gl.VERTEX_SHADER, vsSrc], [gl.FRAGMENT_SHADER, fsSrc]] as const) {
+    const sh = gl.createShader(type);
+    if (!sh) throw new Error('Line shader could not be created.');
     gl.shaderSource(sh, src);
     gl.compileShader(sh);
     gl.attachShader(prog, sh);

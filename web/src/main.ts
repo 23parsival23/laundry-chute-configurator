@@ -28,13 +28,23 @@ import {
 } from './features/engineering';
 import {
   DEFAULT_TWIN_INPUT,
+  FAILURE_CRITERIA,
   FILL_MATERIALS,
   calculateShortestCounterweight,
   optimizeParamsForTargetLife,
   runDigitalTwinAnalysis,
-  stressToHeatmapRgb,
+  type AnalysisMode,
   type DigitalTwinInput,
+  type FailureCriterion,
 } from './features/digitalTwin';
+import {
+  buildSimOverlayLines,
+  computeLandingOffsetMm,
+  createInitialLaundryState,
+  stepLaundrySimulation,
+  type LaundrySimConfig,
+  type LaundrySimState,
+} from './features/laundrySim';
 import {
   DEFAULT_APP_SETTINGS,
   applyAppSettingsToDom,
@@ -67,6 +77,9 @@ let activeSettingsPage: SettingsPageId = 'appearance';
 let twinEnabled = false;
 let twinInput: DigitalTwinInput = { ...DEFAULT_TWIN_INPUT };
 let slowMoFactor = 1.0;
+let maxOpenStopDeg = 91.3;
+let basketDropM = 2.25;
+let laundrySimState: LaundrySimState | null = null;
 
 function downloadBlob(bytes: BlobPart, filename: string, mime: string): void {
   const blob = new Blob([bytes], { type: mime });
@@ -262,6 +275,32 @@ function init(): void {
               <input id="twinOn" type="checkbox" ${twinEnabled ? 'checked' : ''} title="Spannungs-Heatmap &amp; Lebensdauer aktivieren" />
             </div>
             <div class="field-grid">
+              <label class="field">Analyseart
+                <select id="twinMode">
+                  <option value="dynamic_transient" ${twinInput.analysisMode === 'dynamic_transient' ? 'selected' : ''}>Dynamisch Transient (ζ=1,8 %)</option>
+                  <option value="static_short" ${twinInput.analysisMode === 'static_short' ? 'selected' : ''}>Statisch Kurzzeit (E₀)</option>
+                  <option value="static_creep" ${twinInput.analysisMode === 'static_creep' ? 'selected' : ''}>Statisch Kriechen (1000 h)</option>
+                </select>
+              </label>
+              <label class="field">Versagenskriterium
+                <select id="twinCrit">
+                  ${FAILURE_CRITERIA.map((c) => `<option value="${c.id}" ${c.id === twinInput.criterion ? 'selected' : ''}>${c.label}</option>`).join('')}
+                </select>
+              </label>
+            </div>
+            <div id="critWarning" class="hint"></div>
+            <div class="field-grid">
+              <label class="field">
+                <span class="field-row"><span>Endanschlag (°)</span><strong id="stopDegLbl">${maxOpenStopDeg.toFixed(1)}°</strong></span>
+                <input id="stopDeg" type="range" min="45" max="95" step="0.5" value="${maxOpenStopDeg}" />
+              </label>
+              <label class="field">
+                <span class="field-row"><span>Wäschekorb (m)</span><strong id="basketLbl">${basketDropM.toFixed(2)} m</strong></span>
+                <input id="basketDrop" type="range" min="0.5" max="4.0" step="0.05" value="${basketDropM}" />
+              </label>
+            </div>
+            <div id="basketStatus" class="status-box ok"></div>
+            <div class="field-grid">
               <label class="field">Wäschelast (kg)
                 <input id="twinMass" type="number" min="2" max="30" step="0.5" value="${twinInput.laundryMassKg}" />
               </label>
@@ -368,6 +407,7 @@ function init(): void {
             </div>
             <div class="hud-group">
               <button id="btnDrop" type="button" class="btn btn-primary btn-sm"></button>
+              <button id="btnStressToggle" type="button" class="btn btn-sm" aria-pressed="false" title="Startet die Simulation mit lokalem Spannungsverlauf">Spannungsanalyse</button>
               <button id="btnPeakFreeze" type="button" class="btn btn-sm">Max. Spannung</button>
               <label class="field-row" style="gap:4px">
                 <span class="hint" id="slowMoLbl">1.0×</span>
@@ -787,35 +827,161 @@ function init(): void {
     rebuild();
   });
 
-  // Digital Twin controls + Slow Motion + Peak Stress Freeze + Settings Modal
+  // Digital Twin controls + Slow Motion + Peak Stress Freeze + Live Spatial Stress Shader
+  const stressBtn = document.getElementById('btnStressToggle') as HTMLButtonElement | null;
+  let lastImpactFactor = 0;
+  let lastSlamFactor = 0;
+
+  const pushStressFrame = (impactFactor: number, slamFactor: number, phaseLabel?: string): void => {
+    lastImpactFactor = impactFactor;
+    lastSlamFactor = slamFactor;
+    const res = runDigitalTwinAnalysis(state, twinInput);
+    const a = res.allowableMpa;
+    const rOut = state.pipeOdMm * 0.5 + 0.2 + state.sleeveWallMm;
+    const sHit = Math.min(state.sleeveHeightMm - 14, 20 + state.bulletLengthMm * 0.56);
+    const bumperZ = Math.max(46, Math.min(state.sleeveHeightMm - 18, sHit * Math.sin(((state.bumperContactAngleDeg - state.leverDropAngleDeg) * Math.PI) / 180)));
+    viewport.setStressField({
+      enabled: twinEnabled,
+      impactFactor,
+      slamFactor,
+      lidPeakRatio: res.lidBendingStressMpa / a,
+      threadPeakRatio: res.threadStressMpa / a,
+      clampPeakRatio: (res.clampBoltStressMpa * 0.35) / a,
+      sleeveOuterR: rOut,
+      clampAngleRad: (state.clampRotationDeg * Math.PI) / 180,
+      bumperZ,
+    });
+    const instPeak = Math.max(
+      res.lidBendingStressMpa * (0.14 + 0.86 * impactFactor),
+      res.threadStressMpa * (0.14 + 0.86 * slamFactor),
+      res.clampBoltStressMpa * 0.35 * (0.75 + 0.25 * Math.max(impactFactor, slamFactor)),
+    );
+    const badge = document.getElementById('failureBadge');
+    badge?.classList.toggle('hidden', !(twinEnabled && instPeak >= a));
+    const pill = document.getElementById('metricsPill');
+    if (pill && twinEnabled && phaseLabel) {
+      pill.textContent = `${phaseLabel} · max lokal ${instPeak.toFixed(1)} / ${a.toFixed(1)} MPa · ${res.criticalZone}`;
+    }
+  };
+
+  const getSimCfg = (): LaundrySimConfig => {
+    const rOut = state.pipeOdMm * 0.5 + 0.2 + state.sleeveWallMm;
+    const hOff = Math.max(18.0, Math.min(26.5, state.bulletOdMm * 0.34 + 5.5));
+    return {
+      pipeIdMm: state.pipeIdMm,
+      hingeXMm: rOut + hOff,
+      maxOpenAngleDeg: maxOpenStopDeg,
+      basketDropM,
+      laundryMassKg: twinInput.laundryMassKg,
+      dropHeightM: twinInput.dropHeightM,
+      counterweightMassKg: state.bulletFillMassKg,
+      bulletLengthMm: state.bulletLengthMm,
+      bumperEnabled: state.bumperEnabled,
+      torsionSpringEnabled: state.torsionSpringEnabled,
+      frictionFactor: twinInput.chuteFrictionFactor,
+    };
+  };
+
+  const refreshBasketOverlay = (): void => {
+    const cfg = getSimCfg();
+    const traj = computeLandingOffsetMm(cfg);
+    const hit = Math.abs(traj.landingXMm) <= 240;
+    const el = document.getElementById('basketStatus');
+    if (el) {
+      el.className = `status-box ${hit ? 'ok' : 'warn'}`;
+      el.textContent = hit
+        ? `✓ Trifft Wäschekorb bei ${basketDropM.toFixed(2)} m (Abweichung ${(traj.landingXMm / 10).toFixed(0)} cm)`
+        : `⚠ Verfehlt Korb (${(traj.landingXMm / 10).toFixed(0)} cm) — Endanschlag erhöhen!`;
+    }
+    if (!laundrySimState) laundrySimState = createInitialLaundryState(cfg);
+    const ov = buildSimOverlayLines(laundrySimState, cfg);
+    viewport.setOverlayLines(ov.positions, ov.colors);
+  };
+
   const refreshTwin = (): void => {
     const res = runDigitalTwinAnalysis(state, twinInput);
     const box = document.getElementById('twinStatus');
-    const badge = document.getElementById('failureBadge');
+    const warn = document.getElementById('critWarning');
     const legend = document.getElementById('twinLegend');
+    const twinChk = document.getElementById('twinOn') as HTMLInputElement | null;
+    if (twinChk) twinChk.checked = twinEnabled;
+    if (stressBtn) {
+      stressBtn.setAttribute('aria-pressed', String(twinEnabled));
+      stressBtn.classList.toggle('btn-primary', twinEnabled);
+    }
+    if (warn) {
+      const c = FAILURE_CRITERIA.find((x) => x.id === twinInput.criterion);
+      warn.textContent = c?.warning ?? res.criterionNote;
+    }
     if (box) {
       box.className = `status-box ${res.failed ? 'err' : res.safetyFactor < 1.5 ? 'warn' : 'ok'}`;
-      box.innerHTML = `${res.failed ? '<strong>VERSAGEN!</strong> ' : ''}v=${res.impactVelocityMs} m/s · E=${res.kineticEnergyJ} J · F=${res.peakForceN} N<br>max σ=${res.maxStressMpa} / ${res.allowableMpa} MPa (SF=${res.safetyFactor}×) · ${res.criticalZone}<br>Lebensdauer: ~${res.estimatedCycles.toLocaleString('de-DE')} Hübe (~${res.estimatedYears} Jahre)`;
+      box.innerHTML = `${res.failed ? '<strong>VERSAGEN!</strong> ' : ''}v=${res.impactVelocityMs} m/s · E=${res.kineticEnergyJ} J · F=${res.peakForceN} N · E_eff=${res.effectiveModulusMpa} MPa<br>max σ=${res.maxStressMpa} / ${res.allowableMpa} MPa (SF=${res.safetyFactor}×) · ${res.criticalZone}<br>Lebensdauer: ~${res.estimatedCycles.toLocaleString('de-DE')} Hübe (~${res.estimatedYears} Jahre)`;
     }
-    badge?.classList.toggle('hidden', !(twinEnabled && res.failed));
     legend?.classList.toggle('hidden', !twinEnabled);
-    if (twinEnabled) {
-      const a = res.allowableMpa;
-      viewport.setStressOverrides([
-        stressToHeatmapRgb((res.clampBoltStressMpa * 0.35) / a),
-        stressToHeatmapRgb(res.lidBendingStressMpa / a),
-        null,
-        stressToHeatmapRgb(res.threadStressMpa / a),
-        null,
-        null,
-      ]);
-    } else {
-      viewport.setStressOverrides([]);
-    }
+    refreshBasketOverlay();
+    pushStressFrame(lastImpactFactor, lastSlamFactor);
   };
+
+  const startDropSimulation = (): void => {
+    if (animHandle !== null) cancelAnimationFrame(animHandle);
+    const cfg = getSimCfg();
+    laundrySimState = createInitialLaundryState(cfg);
+    let lastTs = performance.now();
+    const step = (now: number): void => {
+      const rawDt = Math.min(0.04, (now - lastTs) / 1000);
+      lastTs = now;
+      if (!laundrySimState) return;
+      stepLaundrySimulation(laundrySimState, getSimCfg(), rawDt * slowMoFactor * 1.15);
+      const ov = buildSimOverlayLines(laundrySimState, getSimCfg());
+      viewport.setOverlayLines(ov.positions, ov.colors);
+      openSlider.value = laundrySimState.flapAngleDeg.toFixed(1);
+      openLbl.textContent = `${laundrySimState.flapAngleDeg.toFixed(0)}°`;
+      viewport.setOpenAngle(laundrySimState.flapAngleDeg);
+      pushStressFrame(laundrySimState.impactFactor, laundrySimState.slamFactor, laundrySimState.phaseLabel);
+      if (laundrySimState.timeS < 3.6) {
+        animHandle = requestAnimationFrame(step);
+      } else {
+        animHandle = null;
+      }
+    };
+    animHandle = requestAnimationFrame(step);
+  };
+
   viewport.setNavPreset(appSettings.navPreset);
   refreshTwin();
 
+  stressBtn?.addEventListener('click', () => {
+    twinEnabled = !twinEnabled;
+    if (twinEnabled) {
+      lastImpactFactor = 0.85;
+      lastSlamFactor = 0.2;
+      refreshTwin();
+      startDropSimulation();
+    } else {
+      lastImpactFactor = 0;
+      lastSlamFactor = 0;
+      refreshTwin();
+    }
+  });
+
+  document.getElementById('twinMode')?.addEventListener('change', (ev) => {
+    twinInput = { ...twinInput, analysisMode: (ev.target as HTMLSelectElement).value as AnalysisMode };
+    refreshTwin();
+  });
+  document.getElementById('twinCrit')?.addEventListener('change', (ev) => {
+    twinInput = { ...twinInput, criterion: (ev.target as HTMLSelectElement).value as FailureCriterion };
+    refreshTwin();
+  });
+  document.getElementById('stopDeg')?.addEventListener('input', (ev) => {
+    maxOpenStopDeg = Number((ev.target as HTMLInputElement).value);
+    (document.getElementById('stopDegLbl') as HTMLElement).textContent = `${maxOpenStopDeg.toFixed(1)}°`;
+    refreshBasketOverlay();
+  });
+  document.getElementById('basketDrop')?.addEventListener('input', (ev) => {
+    basketDropM = Number((ev.target as HTMLInputElement).value);
+    (document.getElementById('basketLbl') as HTMLElement).textContent = `${basketDropM.toFixed(2)} m`;
+    refreshBasketOverlay();
+  });
   document.getElementById('twinOn')?.addEventListener('change', (ev) => {
     twinEnabled = (ev.target as HTMLInputElement).checked;
     refreshTwin();
@@ -855,11 +1021,11 @@ function init(): void {
     }
     const peakDeg = state.bumperEnabled ? 91.3 : 92.0;
     twinEnabled = true;
-    (document.getElementById('twinOn') as HTMLInputElement).checked = true;
     openSlider.value = String(peakDeg);
     openLbl.textContent = `${peakDeg.toFixed(1)}°`;
     viewport.setOpenAngle(peakDeg);
     refreshTwin();
+    pushStressFrame(0.35, 1.0, 'Peak-Spannung eingefroren (Endanschlag)');
   });
 
   // SolidCraft-style Settings Modal wiring
@@ -958,37 +1124,7 @@ function init(): void {
     viewport.setOpenAngle(deg);
   });
 
-  document.getElementById('btnDrop')?.addEventListener('click', () => {
-    if (animHandle !== null) cancelAnimationFrame(animHandle);
-    const start = performance.now();
-    const durationMs = 2400 / Math.max(0.05, slowMoFactor);
-    const step = (now: number): void => {
-      const t = (now - start) / durationMs;
-      if (t >= 1) {
-        openSlider.value = '0';
-        openLbl.textContent = '0°';
-        viewport.setOpenAngle(0);
-        animHandle = null;
-        return;
-      }
-      const targetPeak = state.bumperEnabled ? 91.3 : 92.0;
-      let deg = 0;
-      if (t < 0.28) {
-        deg = targetPeak * Math.sin(((t / 0.28) * Math.PI) / 2);
-      } else if (t < 0.62) {
-        deg = targetPeak;
-      } else {
-        const u = (t - 0.62) / 0.38;
-        deg = targetPeak * (1 - u * u) * Math.cos(u * 0.4);
-      }
-      const clamped = Math.max(0, Math.min(92, deg));
-      openSlider.value = clamped.toFixed(1);
-      openLbl.textContent = `${clamped.toFixed(0)}°`;
-      viewport.setOpenAngle(clamped);
-      animHandle = requestAnimationFrame(step);
-    };
-    animHandle = requestAnimationFrame(step);
-  });
+  document.getElementById('btnDrop')?.addEventListener('click', () => startDropSimulation());
 
   // Exports
   document.getElementById('btn3mf')?.addEventListener('click', () => worker.postMessage({ type: 'export_3mf', params: state } satisfies WorkerRequest));
