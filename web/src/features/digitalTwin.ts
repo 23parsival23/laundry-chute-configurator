@@ -133,6 +133,12 @@ export interface DigitalTwinResult {
   readonly effectiveModulusMpa: number;
   readonly criterionLabel: string;
   readonly criterionNote: string;
+  readonly cwNaturalFreqHz: number;
+  readonly lidNaturalFreqHz: number;
+  readonly resonanceQ: number;
+  readonly resonanceWarning50Hz: boolean;
+  readonly rayleighZeta1000HzPct: number;
+  readonly minTransientMs: number;
 }
 
 export function runDigitalTwinAnalysis(p: ChuteParams, input: DigitalTwinInput): DigitalTwinResult {
@@ -195,7 +201,9 @@ export function runDigitalTwinAnalysis(p: ChuteParams, input: DigitalTwinInput):
   const armM = (p.bulletLengthMm * 0.43) * 0.001;
   const mStatic = p.bulletFillMassKg * g * armM;
   const shockG = input.analysisMode === 'dynamic_transient' ? (p.bumperEnabled ? 3.2 : 15.0) : 1.0;
-  const threadSigma = ((mStatic * 1000) / wThread) * 2.0 * shockG * criterionMult;
+  // Optional M8 stainless tie-rod inside neck carries ~65% of Z-tension/bending load in steel
+  const tieRodFactor = p.tieRodM8Enabled ? 0.35 : 1.0;
+  const threadSigma = ((mStatic * 1000) / wThread) * 2.0 * shockG * criterionMult * tieRodFactor;
 
   // 3) Stainless Ø8 mm hinge shaft double-shear stress
   const aShaft = 2 * Math.PI * 16;
@@ -234,6 +242,26 @@ export function runDigitalTwinAnalysis(p: ChuteParams, input: DigitalTwinInput):
     : Math.min(5_000_000, Math.round(1_000_000 * 0.4 * Math.pow(enduranceMpa / Math.max(0.5, maxStress * 0.45), card.woehlerK)));
   const estimatedYears = Number((rawCycles / Math.max(1, input.dropsPerDay * 365)).toFixed(1));
 
+  // Modal & dynamic FEM KPIs (cantilever counterweight neck, lid plate, Q, Rayleigh overdamping check)
+  const iNeckM4 = (Math.PI * Math.pow(dCore * 1e-3, 4)) / 64;
+  const lArmEffM = Math.max(0.055, (20 + p.bulletLengthMm * 0.43) * 0.001) * (p.counterweightShape === 'l_shape' ? 0.72 : 1.0);
+  const kNeckNm = (3 * effModulus * 1e6 * iNeckM4) / Math.pow(lArmEffM, 3) * (p.tieRodM8Enabled ? 2.4 : 1.0);
+  const cwNaturalFreqHz = (1 / (2 * Math.PI)) * Math.sqrt(kNeckNm / Math.max(0.15, p.bulletFillMassKg));
+  const lidRadiusM = Math.max(0.06, p.pipeIdMm * 0.5 * 0.001);
+  const dPlate = (effModulus * 1e6 * Math.pow(lidT * 1e-3, 3)) / (12 * (1 - 0.35 * 0.35));
+  const mLidKg = Math.max(0.25, Math.PI * lidRadiusM * lidRadiusM * (lidT * 1e-3) * 1270 * 0.65);
+  const lidNaturalFreqHz = (4.977 / (2 * Math.PI * lidRadiusM * lidRadiusM)) * Math.sqrt(dPlate / (mLidKg / (Math.PI * lidRadiusM * lidRadiusM)));
+  const zeta = card.zetaPct / 100;
+  const resonanceQ = 1 / (2 * zeta);
+  const resonanceWarning50Hz = cwNaturalFreqHz >= 38 && cwNaturalFreqHz <= 62;
+  const w1 = 2 * Math.PI * cwNaturalFreqHz;
+  const w2 = 2 * Math.PI * Math.max(cwNaturalFreqHz + 20, lidNaturalFreqHz);
+  const rAlpha = (2 * zeta * w1 * w2) / (w1 + w2);
+  const rBeta = (2 * zeta) / (w1 + w2);
+  const w1000 = 2 * Math.PI * 1000;
+  const rayleighZeta1000HzPct = 0.5 * (rAlpha / w1000 + rBeta * w1000) * 100;
+  const minTransientMs = 15 + 3 * (1000 / Math.max(5, cwNaturalFreqHz));
+
   return {
     impactVelocityMs: Number(vEff.toFixed(2)),
     kineticEnergyJ: Number(eKin.toFixed(1)),
@@ -253,6 +281,12 @@ export function runDigitalTwinAnalysis(p: ChuteParams, input: DigitalTwinInput):
     effectiveModulusMpa: Math.round(effModulus),
     criterionLabel: FAILURE_CRITERIA.find((c) => c.id === input.criterion)?.label ?? 'Von-Mises',
     criterionNote,
+    cwNaturalFreqHz: Number(cwNaturalFreqHz.toFixed(1)),
+    lidNaturalFreqHz: Number(lidNaturalFreqHz.toFixed(1)),
+    resonanceQ: Number(resonanceQ.toFixed(1)),
+    resonanceWarning50Hz,
+    rayleighZeta1000HzPct: Number(rayleighZeta1000HzPct.toFixed(2)),
+    minTransientMs: Number(minTransientMs.toFixed(0)),
   };
 }
 
@@ -266,7 +300,10 @@ export function optimizeParamsForTargetLife(
     clampCornerRadiusMm: Math.max(5, p.clampCornerRadiusMm),
     clampBoltSizeMm: Math.max(5, p.clampBoltSizeMm),
     clampBoltCount: Math.max(4, p.clampBoltCount),
+    compressionLimiterEnabled: true,
+    tieRodM8Enabled: true,
     lidThicknessMm: Math.max(22, p.lidThicknessMm),
+    neckThreadDMm: Math.max(36, p.neckThreadDMm),
     torsionSpringEnabled: true,
   };
   const test = { ...p, ...best };

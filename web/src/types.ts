@@ -15,6 +15,8 @@ export interface ChuteParams {
   clampBoltCount: number;
   clampBoltSizeMm: number; // 4, 5, 6, 8
   clampCornerRadiusMm: number;
+  compressionLimiterEnabled: boolean;
+  tieRodM8Enabled: boolean;
   lidThicknessMm: number;
   tpuRingWidthMm: number;
   leverDropAngleDeg: number;
@@ -67,10 +69,12 @@ export const DEFAULT_PARAMS: ChuteParams = {
   clampBoltCount: 3,
   clampBoltSizeMm: 5,
   clampCornerRadiusMm: 5,
+  compressionLimiterEnabled: true,
+  tieRodM8Enabled: false,
   lidThicknessMm: 16.0,
   tpuRingWidthMm: 8.0,
   leverDropAngleDeg: 15.0,
-  neckThreadDMm: 32.0,
+  neckThreadDMm: 36.0,
   threadPitchMm: 4.0,
   bulletOdMm: 62.0,
   bulletLengthMm: 198.0,

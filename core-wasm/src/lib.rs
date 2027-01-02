@@ -38,6 +38,11 @@ impl WasmChuteConfig {
         self.inner.clamp_corner_radius_mm = corner_radius_mm.clamp(0.0, 10.0);
     }
 
+    pub fn set_fem_hardening(&mut self, compression_limiter_enabled: bool, tie_rod_m8_enabled: bool) {
+        self.inner.compression_limiter_enabled = compression_limiter_enabled;
+        self.inner.tie_rod_m8_enabled = tie_rod_m8_enabled;
+    }
+
     pub fn set_counterweight_options(&mut self, shape_code: u8, wall_mm: f32, fill_density_kg_m3: f32, infill_pct: u8) {
         self.inner.counterweight_shape = if shape_code == 1 { 1 } else { 0 };
         self.inner.bullet_wall_mm = Mm(wall_mm.clamp(3.0, 12.0));
@@ -53,7 +58,7 @@ impl WasmChuteConfig {
         // Keep wall, neck thread, and rear cap thread proportional and always valid for smaller pipes (DN 110-300).
         let wall = (od_mm * 0.08).clamp(3.8, 5.0);
         let inner_d = (od_mm - 2.0 * wall).max(20.0);
-        let neck_d = (od_mm * 0.52).clamp(20.0, 32.0).min(inner_d - 4.0);
+        let neck_d = (od_mm * 0.58).clamp(20.0, 36.0).min(inner_d - 4.0);
         let cap_d = (od_mm - 8.0).min(inner_d + 2.0).max(neck_d + 4.0).min(od_mm - 8.0);
         self.inner.bullet_wall_mm = Mm(wall);
         self.inner.neck_thread_d_mm = Mm(neck_d);

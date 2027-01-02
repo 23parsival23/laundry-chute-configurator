@@ -121,16 +121,18 @@ fn build_clamp_sleeve(cfg: &ChuteConfig) -> PartMesh {
     );
 
     // 3. Rotatable single-side clamping ears (30..330 deg) sized proportionally to bolt size (M4/M5/M6/M8)
+    //    When compression_limiter_enabled is true, bores are enlarged for SPIROL CL220 slotted spring-steel sleeves.
     let bolt_d = cfg.clamp_bolt_size_mm.clamp(4.0, 8.0);
-    let (hole_r, hex_af, ear_len, ear_t_base) = if bolt_d <= 4.1 {
-        (2.25_f32, 7.2_f32, 17.0_f32, 9.5_f32) // M4 DIN 912 / 985
+    let (base_hole_r, hex_af, ear_len, ear_t_base, cl220_r) = if bolt_d <= 4.1 {
+        (2.25_f32, 7.2_f32, 17.0_f32, 9.5_f32, 3.65_f32)  // M4 / CL220 Ø7.3 mm
     } else if bolt_d <= 5.1 {
-        (2.75_f32, 8.2_f32, 20.0_f32, 11.5_f32) // M5 DIN 912 / 985
+        (2.75_f32, 8.2_f32, 20.0_f32, 11.5_f32, 4.25_f32) // M5 / CL220 Ø8.5 mm
     } else if bolt_d <= 6.1 {
-        (3.20_f32, 10.2_f32, 24.0_f32, 14.0_f32) // M6 DIN 912 / 985
+        (3.20_f32, 10.2_f32, 24.0_f32, 14.0_f32, 4.90_f32)// M6 / CL220 Ø9.8 mm
     } else {
-        (4.20_f32, 13.2_f32, 30.0_f32, 17.0_f32) // M8 DIN 912 / 985
+        (4.20_f32, 13.2_f32, 30.0_f32, 17.0_f32, 6.25_f32)// M8 / CL220 Ø12.5 mm
     };
+    let hole_r = if cfg.compression_limiter_enabled { cl220_r } else { base_hole_r };
     let ear_r = r_out + ear_len * 0.5 - 2.0;
     let (sa, ca) = ang.sin_cos();
     let ear_h = (h - t - 10.0).max(24.0);
@@ -457,5 +459,18 @@ mod tests {
         let asm = build_assembly(&cfg).expect("L-shaped counterweight valid");
         assert!(asm.parts[4].mesh.triangle_count() > 300);
         assert!(asm.parts[3].mesh.triangle_count() > 500);
+    }
+
+    #[test]
+    fn tr36_default_and_compression_limiter_pass_dynamic_fem_hardening() {
+        let cfg = ChuteConfig::dn300_v5();
+        assert!((cfg.neck_thread_d_mm.0 - 36.0).abs() < 0.01);
+        assert!(cfg.compression_limiter_enabled);
+        let m = crate::solver::analyze_mechanics(&cfg);
+        assert!(
+            m.safety_factor_no_bumper_15g > 1.35,
+            "Tr 36x4 must stay safe even without bumper: {}",
+            m.safety_factor_no_bumper_15g
+        );
     }
 }
