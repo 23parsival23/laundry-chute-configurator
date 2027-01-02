@@ -58,7 +58,7 @@ import {
 import type { NavPresetId } from './navigation/presets';
 import type { WorkerRequest, WorkerResponse } from './worker/geometryWorker';
 
-const APP_VERSION = '0.2.1';
+const APP_VERSION = '0.2.2';
 const KEY_THEME = 'lcc.ui.theme';
 type ThemeId = 'solidcraft' | 'navy';
 
