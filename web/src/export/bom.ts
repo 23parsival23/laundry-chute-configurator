@@ -53,7 +53,13 @@ export function buildFullBom(p: ChuteParams): BomLine[] {
     { pos: nextPos++, category: 'purchased', name: 'Rillenkugellager', qty: 2, unit: 'Stk.', spec: '608-2RS (DIN 625) · Ø22 × Ø8 × 7 mm', note: 'Beidseitig abgedichtet' },
     { pos: nextPos++, category: 'purchased', name: 'Zylinderschrauben', qty: boltCount, unit: 'Stk.', spec: `M${p.clampBoltSizeMm} × ${p.clampBoltSizeMm <= 5 ? 35 : 45} DIN 912 A2`, note: 'Klemmflansch' },
     { pos: nextPos++, category: 'purchased', name: 'Unterlegscheiben (groß)', qty: boltCount * 2, unit: 'Stk.', spec: `M${p.clampBoltSizeMm} DIN 9021 A2`, note: 'Lastverteilung auf Kunststoff' },
-    { pos: nextPos++, category: 'purchased', name: 'Sicherungsmuttern', qty: boltCount, unit: 'Stk.', spec: `M${p.clampBoltSizeMm} DIN 985 A2`, note: 'Selbstsichernd' },
+    { pos: nextPos++, category: 'purchased', name: 'Sicherungsmuttern', qty: boltCount, unit: 'Stk.', spec: `M${p.clampBoltSizeMm} DIN 985 A2`, note: 'ESC-sicher: KEIN flüssiges Loctite auf ABS/ASA/PETG!' },
+    ...(p.compressionLimiterEnabled
+      ? [{ pos: nextPos++, category: 'purchased' as const, name: 'Stützhülsen (Compression Limiter)', qty: boltCount * 2, unit: 'Stk.', spec: `SPIROL CL220 M${p.clampBoltSizeMm} geschlitzt`, note: 'Verhindert Kriech-Vorspannverlust' }]
+      : []),
+    ...(p.tieRodM8Enabled
+      ? [{ pos: nextPos++, category: 'purchased' as const, name: 'Zuganker-Gewindestange', qty: 1, unit: 'Stk.', spec: `M8 × ${Math.round(p.bulletLengthMm + 36)} DIN 975 A2-70`, note: 'Entlastet Tr-Halsgewinde von Z-Zug' }]
+      : []),
     { pos: nextPos++, category: 'purchased', name: 'Füllgranulat', qty: Number(p.bulletFillMassKg.toFixed(2)), unit: 'kg', spec: 'Stahlkugeln Ø 3–4 mm', note: 'Feinabstimmung nach Zugkraft' },
     { pos: nextPos++, category: 'purchased', name: 'Klebstoff (flexibel)', qty: 1, unit: 'Stk.', spec: 'Cyanacrylat flexibel (z. B. Loctite 406)', note: 'TPU-Ring & oberer Puffer' },
     { pos: nextPos++, category: 'purchased', name: 'Fallrohr (Referenz)', qty: 1, unit: 'Stk.', spec: `KG Rohr Ø ${p.pipeOdMm} / ${p.pipeIdMm} mm`, note: 'EN 1401-1 PVC-U' },

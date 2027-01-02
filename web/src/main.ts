@@ -216,6 +216,11 @@ function init(): void {
                 <input id="cornerR" type="range" min="0" max="8" step="0.5" value="${state.clampCornerRadiusMm}" />
               </label>
             </div>
+            <label class="field-row">
+              <span>Stützhülsen (SPIROL CL220 · Anti-Kriechen)</span>
+              <input id="cl220On" type="checkbox" ${state.compressionLimiterEnabled ? 'checked' : ''} />
+            </label>
+            <div class="hint">ESC-Hinweis: Kein flüssiges Loctite auf ABS/ASA/PETG (DIN 985 / VC-3 Tape nutzen).</div>
           </section>
 
           <section class="card">
@@ -253,6 +258,10 @@ function init(): void {
                 <input id="cwInfill" type="number" min="20" max="100" step="5" value="${state.counterweightInfillPct}" />
               </label>
             </div>
+            <label class="field-row">
+              <span>M8-Zuganker im Hals (entlastet Z-Schichten)</span>
+              <input id="tieRodOn" type="checkbox" ${state.tieRodM8Enabled ? 'checked' : ''} />
+            </label>
             <label class="field-row">
               <span>Standardrundfeder (EN 13906-3 · Schließhilfe)</span>
               <input id="springOn" type="checkbox" ${state.torsionSpringEnabled ? 'checked' : ''} />
@@ -770,6 +779,16 @@ function init(): void {
     (document.getElementById('cornerRLbl') as HTMLElement).textContent = `${state.clampCornerRadiusMm} mm`;
     rebuild();
   });
+  document.getElementById('cl220On')?.addEventListener('change', (ev) => {
+    state.compressionLimiterEnabled = (ev.target as HTMLInputElement).checked;
+    refreshTwin();
+    rebuild();
+  });
+  document.getElementById('tieRodOn')?.addEventListener('change', (ev) => {
+    state.tieRodM8Enabled = (ev.target as HTMLInputElement).checked;
+    refreshTwin();
+    rebuild();
+  });
   document.getElementById('cwShape')?.addEventListener('change', (ev) => {
     state.counterweightShape = (ev.target as HTMLSelectElement).value === 'l_shape' ? 'l_shape' : 'bullet';
     rebuild();
@@ -915,7 +934,7 @@ function init(): void {
     }
     if (box) {
       box.className = `status-box ${res.failed ? 'err' : res.safetyFactor < 1.5 ? 'warn' : 'ok'}`;
-      box.innerHTML = `${res.failed ? '<strong>VERSAGEN!</strong> ' : ''}v=${res.impactVelocityMs} m/s · E=${res.kineticEnergyJ} J · F=${res.peakForceN} N · E_eff=${res.effectiveModulusMpa} MPa<br>max σ=${res.maxStressMpa} / ${res.allowableMpa} MPa (SF=${res.safetyFactor}×) · ${res.criticalZone}<br>Lebensdauer: ~${res.estimatedCycles.toLocaleString('de-DE')} Hübe (~${res.estimatedYears} Jahre)`;
+      box.innerHTML = `${res.failed ? '<strong>VERSAGEN!</strong> ' : ''}v=${res.impactVelocityMs} m/s · E=${res.kineticEnergyJ} J · F=${res.peakForceN} N · E_eff=${res.effectiveModulusMpa} MPa<br>max σ=${res.maxStressMpa} / ${res.allowableMpa} MPa (SF=${res.safetyFactor}×) · ${res.criticalZone}<br>Lebensdauer: ~${res.estimatedCycles.toLocaleString('de-DE')} Hübe (~${res.estimatedYears} Jahre)<br>Modal: f₁=${res.cwNaturalFreqHz} Hz (Q=${res.resonanceQ}×${res.resonanceWarning50Hz ? ' · <strong>⚠ 50-Hz-Band!</strong>' : ''}) · Deckel=${res.lidNaturalFreqHz} Hz · t_min=${res.minTransientMs} ms · Rayleigh(1kHz)=${res.rayleighZeta1000HzPct}%`;
     }
     legend?.classList.toggle('hidden', !twinEnabled);
     refreshBasketOverlay();

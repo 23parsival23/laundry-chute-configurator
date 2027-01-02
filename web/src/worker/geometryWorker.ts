@@ -21,6 +21,7 @@ interface WasmModule {
     set_pipe_mm(od: number, id: number): void;
     set_sleeve(h: number, w: number, rotDeg: number): void;
     set_clamp(boltCount: number, boltSizeMm: number, cornerRadiusMm: number): void;
+    set_fem_hardening(compressionLimiterEnabled: boolean, tieRodM8Enabled: boolean): void;
     set_counterweight(od: number, len: number, kg: number, dropDeg: number): void;
     set_counterweight_options(shapeCode: number, wallMm: number, fillDensityKgM3: number, infillPct: number): void;
     set_bumper(enabled: boolean, angleDeg: number): void;
@@ -50,6 +51,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     cfg.set_pipe_mm(p.pipeOdMm, p.pipeIdMm);
     cfg.set_sleeve(p.sleeveHeightMm, p.sleeveWallMm, p.clampRotationDeg);
     cfg.set_clamp(p.clampBoltCount, p.clampBoltSizeMm, p.clampCornerRadiusMm);
+    cfg.set_fem_hardening(p.compressionLimiterEnabled, p.tieRodM8Enabled);
     cfg.set_counterweight(p.bulletOdMm, p.bulletLengthMm, p.bulletFillMassKg, p.leverDropAngleDeg);
     const fill = FILL_MATERIALS.find((f) => f.id === p.fillMaterialId) ?? FILL_MATERIALS[0]!;
     cfg.set_counterweight_options(p.counterweightShape === 'l_shape' ? 1 : 0, p.counterweightWallMm, fill.bulkDensityKgM3, p.counterweightInfillPct);
